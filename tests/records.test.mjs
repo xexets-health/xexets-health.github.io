@@ -15,7 +15,7 @@ async function world({ setup = true } = {}) {
   const w = { t: Date.parse("2026-01-01T09:00:00Z") };
   w.now = () => w.t; w.drive = new FakeDrive(w.now);
   if (setup) await setUpVault({ drive: w.drive, vault: V.vault, master: V.master });
-  w.device = (local = memoryLocal(), v = V, olds = []) => Object.assign(new RecordStore({ drive: w.drive, local, master: v.master, olds, now: w.now }), { disk: local });
+  w.device = (local = memoryLocal(), v = V, olds = []) => Object.assign(new RecordStore({ drive: w.drive, local, master: v.master, vaultId: V.vault.vaultId, olds, now: w.now }), { disk: local });
   w.add = (s, text) => s.save((r) => { putItem(r, { type: "note", text }, new Date(w.t += 1000).toISOString()); });
   w.edit = (s, from, text) => s.save((r) => { const i = Object.values(r.items).find((x) => x.text === from); putItem(r, { ...i, text }, new Date(w.t += 1000).toISOString()); });
   return w;

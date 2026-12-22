@@ -92,11 +92,11 @@ export async function setUpVault({ drive, vault, master, setAside = false }) {
 }
 
 export class RecordStore {
-  records = null; unsent = false; rollback = null; backupProblem = false;
+  records = null; unsent = false; rollback = null; backupProblem = false; strandedCopy = false;
   #base = null; #etag = null; #seen = null; #queue = Promise.resolve();
 
   /** olds: earlier master keys, while an exposed-password reset is finishing. */
-  constructor({ drive, local, master, olds = [], now = Date.now }) { Object.assign(this, { drive, local, master, olds, now }); }
+  constructor({ drive, local, master, vaultId = null, olds = [], now = Date.now }) { Object.assign(this, { drive, local, master, vaultId, olds, now }); }
 
   #serial(work) { const p = this.#queue.then(work); this.#queue = p.catch(() => {}); return p; }
 
@@ -110,11 +110,16 @@ export class RecordStore {
   // ---------------------------------------------------------------- this device's copy
   async #fromDevice() {
     if (this.records) return;
-    this.#seen = await this.local.get("seen") || null;
+    const seen = await this.local.get("seen");
+    this.#seen = seen?.vaultId === this.vaultId ? seen : null;
     const blob = await this.local.get("device");
     if (!blob) return;
     let d;
-    try { d = JSON.parse(new TextDecoder().decode(await this.#open("device", "records", blob))); } catch { return; }   // another vault's, or damaged: OneDrive has the real one
+    try { d = JSON.parse(new TextDecoder().decode(await this.#open("device", "records", blob))); }
+    catch {   // another vault's, damaged, or left behind by a reset elsewhere. It may hold unsent changes, so keep it.
+      await this.local.set("stranded", blob);
+      this.strandedCopy = true; return;
+    }
     this.#base = d.base; this.#etag = d.etag; this.unsent = !!d.mine; this.records = d.mine || d.base;
   }
   async #toDevice() {
@@ -136,7 +141,7 @@ export class RecordStore {
     this.rollback = null;
     return { doc, etag: r.etag };
   }
-  #saw(doc) { this.#seen = { revision: doc.revision, tag: doc.tags.at(-1) }; }
+  #saw(doc) { this.#seen = { vaultId: this.vaultId, revision: doc.revision, tag: doc.tags.at(-1) }; }
 
   load() {
     return this.#serial(async () => {
