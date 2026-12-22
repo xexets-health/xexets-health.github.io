@@ -28,6 +28,14 @@ export async function sendFile(drive, master, { name, bytes }, onProgress = () =
   return { id, name: String(name).slice(0, 200), kind, size };
 }
 
+/** What was read in a document. Kept like an attachment, so tidying, resets and archives treat it the same. */
+export async function sendReading(drive, master, reading) {
+  const bytes = new TextEncoder().encode(JSON.stringify(reading)), id = [...randomBytes(16)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const blob = await seal(master, FOLDER, id, bytes);
+  if (blob.length <= ONE_GO) await drive.write(path(id), blob); else await drive.uploadLarge(path(id), blob, () => {});
+  return { id, size: bytes.length };
+}
+
 /** keys: the current one first. During a reset, a file may still use the one before. */
 export async function fetchFile(drive, keys, { id, name }) {
   const f = await drive.read(path(id));
@@ -51,7 +59,7 @@ export async function relockFiles(drive, master, ids, keys) {
   }
 }
 
-export const filesIn = (doc) => Object.values(doc?.items || {}).flatMap((i) => (i.files || []).map((f) => f.id));
+export const filesIn = (doc) => Object.values(doc?.items || {}).flatMap((i) => [...(i.files || []), ...(i.readings || [])].map((f) => f.id));
 /**
  * Removes files nothing has mentioned for a long time. used: every ID that is still mentioned anywhere. since: when these records began.
  * Whatever is older belongs to records that were set aside or lost, and may be all that is left of them. This device's clock may be wrong,

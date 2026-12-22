@@ -5,9 +5,9 @@ import { plainName, matchTest, testById, readUnit, convert } from "./catalogue.j
 
 export const KINDS = { lab: "Blood test", measure: "Measurement", scan: "Scan report", visit: "Visit", letter: "Letter", note: "Note", vaccination: "Vaccination" };
 export const HEALTH = { allergy: "Allergy", medication: "Medication", condition: "Condition" };
-const FIELDS = ["kind", "date", "dateIs", "title", "labels", "place", "person", "text", "files"], RESULT = ["entry", "order", "test", "name", "raw", "decimal", "unit", "range", "note", "origin"];
+const FIELDS = ["kind", "date", "dateIs", "title", "labels", "place", "person", "text", "files"], RESULT = ["entry", "order", "test", "name", "raw", "decimal", "unit", "range", "note", "origin", "at"];
 const HEALTH_FIELDS = { allergy: ["name", "reaction", "text"], medication: ["name", "dose", "how", "since", "until", "text"], condition: ["name", "since", "until", "text"] };
-const LABEL_MAX = 40, TITLE_MAX = 60, FAR = 5;
+const TEXT_MAX = 20000, LABEL_MAX = 40, TITLE_MAX = 60, FAR = 5;
 
 export const items = (r, type) => Object.values(r.items).filter((i) => !i.deleted && i.type === type);
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
@@ -39,6 +39,15 @@ export function extras(r) {
   const names = {}, pins = new Set();
   for (const s of items(r, "setting")) if (s.id.startsWith("name:")) names[s.id.slice(5)] = s.value; else if (s.id.startsWith("pin:") && s.value) pins.add(s.id.slice(4));
   return { tests: items(r, "test"), names, pins };
+}
+
+// ------------------------------------------------------------------ the text inside documents, for searching
+export const setText = (r, file, entry, text) => putItem(r, { type: "text", id: `text:${file}`, entry, text: String(text).slice(0, TEXT_MAX) });
+export const docText = (r) => new Map(items(r, "text").map((t) => [t.id.slice(5), t.text]));
+/** Once no record mentions a file, its text goes too. */
+function dropTexts(r, files) {
+  const used = new Set(Object.values(r.items).flatMap((i) => (i.files || []).map((f) => f.id)));
+  for (const f of files || []) if (!used.has(f.id) && r.items[`text:${f.id}`] && !r.items[`text:${f.id}`].deleted) deleteItem(r, `text:${f.id}`);
 }
 
 // ------------------------------------------------------------------ settings and tags
@@ -116,7 +125,7 @@ function readRow(x, extra) {
   if (v.kind === "ask") throw new Error(`${name}: is “${raw}” ${v.options.join(" or ")}?`);
   const found = matchTest(name, x.unit, extra).test, id = x.own ? null : x.test && testById(x.test, extra) ? x.test : found?.id;
   if (!id && !x.own) throw new Error(`${name}: choose which test this is.`);
-  return { ...pick(x, ["id", "decimal"]), name, raw, unit: tidy(x.unit), range: tidy(x.range), note: tidy(x.note), origin: x.origin || "typed", test: id, own: !id, learn: !!id && found?.id !== id };
+  return { ...pick(x, ["id", "decimal", "at"]), name, raw, unit: tidy(x.unit), range: tidy(x.range), note: tidy(x.note), origin: x.origin || "typed", test: id, own: !id, learn: !!id && found?.id !== id };
 }
 
 /** draft: the form's fields, with results as rows. Nothing is changed unless everything is valid. */
@@ -126,7 +135,7 @@ export function saveEntry(r, draft, seen = {}, { now = new Date() } = {}) {
   const entry = { type: "entry", id: draft.id, kind: draft.kind, date, dateIs: undated ? "added" : draft.dateIs === "added" ? "" : draft.dateIs || "", labels: cleanLabels(draft.labels || [], labels(r).map((l) => l.label)), place: tidy(draft.place), person: tidy(draft.person), text: String(draft.text ?? "").trim(), files: draft.files || [] };
   entry.title = tidy(draft.title).replace(/\n/g, " ") || titleOf(entry);
   const kept = new Set(rows.map((x) => x.id)), gone = resultsOf(r, draft.id).filter((x) => x.id in seen && !kept.has(x.id) && x.changed === seen[x.id]);
-  put(r, entry, FIELDS, seen);
+  put(r, entry, FIELDS, seen); dropTexts(r, was?.files);
   for (const x of gone) deleteItem(r, x.id);
   rows.forEach((x, order) => {
     if (x.own) { x.test = `test:${plainName(x.name)}`; if (!testById(x.test, extras(r))) putItem(r, { type: "test", id: x.test, name: x.name, group: "Other" }); }
@@ -140,7 +149,7 @@ export function editable(r, id) {
   const e = entryById(r, id), results = resultsOf(r, id);
   return { id, ...structuredClone(pick(e, FIELDS)), title: e.title === titleOf({ ...e, title: "" }) ? "" : e.title, date: e.dateIs === "added" ? "" : showDate(e.date), dateIs: e.dateIs === "added" ? "" : e.dateIs, results: results.map((x) => pick(x, ["id", ...RESULT])), seen: Object.fromEntries([e, ...results].map((i) => [i.id, i.changed])) };
 }
-export const deleteEntry = (r, id, seen) => removeAll(r, [r.items[id], ...resultsOf(r, id)].filter((i) => i && !i.deleted), seen);
+export function deleteEntry(r, id, seen) { const files = r.items[id]?.files; removeAll(r, [r.items[id], ...resultsOf(r, id)].filter((i) => i && !i.deleted), seen); dropTexts(r, files); }
 
 export function saveHealth(r, draft, seen = {}, { now = new Date() } = {}) {
   const fields = HEALTH_FIELDS[draft.type], item = { type: draft.type, id: draft.id };

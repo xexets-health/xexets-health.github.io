@@ -15,3 +15,10 @@ test("10,000 results are quick", () => {
   V.overview(r, now); const time = (f) => Math.min(...[1, 2, 3].map(() => { const s = performance.now(); f(); return performance.now() - s; }));
   const t = [time(() => V.overview(structuredClone(r), now)), time(() => V.search(r, "emoglobina")), time(() => V.timeline(r, {}))]; assert.ok(t.every((x) => x < 250), t.join());
 });
+test("1,000 documents with their text open and save quickly", async () => {
+  const { Keeper } = await import("../js/keeper.js"), { memoryLocal } = await import("../js/local.js"), { FakeDrive } = await import("./fake-drive.mjs"), k = new Keeper({ drive: new FakeDrive(), local: memoryLocal(), refreshWait: 50, passkeys: {} });
+  await k.start(); await k.prepare("copper-lantern-orbit"); await k.finishSetup(); const text = "Referto inventato, valori nella norma. ".repeat(80);
+  await k.save((r) => { for (let i = 0; i < 1000; i++) { putItem(r, { type: "entry", id: `e${i}`, kind: "letter", date: "2024-01-01", title: "t", labels: [], place: "", person: "", text: "", files: [{ id: `f${i}`, name: "a.pdf", kind: "pdf", size: 1 }] }); putItem(r, { type: "text", id: `text:f${i}`, entry: `e${i}`, text }); } });
+  let s = performance.now(); await k.save((r) => { putItem(r, { type: "note", text: "x" }); }); const save = performance.now() - s; s = performance.now(); V.search(k.records, "norma inventato"); const find = performance.now() - s; await k.lock(); s = performance.now(); await k.unlockPassword("copper-lantern-orbit"); const unlock = performance.now() - s; await k.lock();
+  console.log(`save ${save | 0} ms, search ${find | 0} ms, unlock ${unlock | 0} ms`); assert.ok(save < 2000 && unlock < 2000 && find < 400, `${save} ${find} ${unlock}`);
+});

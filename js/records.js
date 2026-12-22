@@ -4,7 +4,7 @@ import { readVault, writeVault, finishReset } from "./vault.js";
 import { ConflictError, DriveError } from "./onedrive.js";
 
 const FORMAT = 1, TAGS = 200, KEEP = 12, WEEK = 7 * 86400000;
-const LATEST = new Set(["setting", "test"]);
+const LATEST = new Set(["waiting", "text", "setting", "test"]);
 const EMPTY_SIZE = 150;   // records.bin with nothing in it is smaller than this
 const FILE = "records.bin", VAULT = "vault.json", FOLDERS = ["files", "suggestions", "backups"];
 
@@ -25,6 +25,7 @@ const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 const encode = (v) => new TextEncoder().encode(JSON.stringify(v));
 const stable = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 const same = (a, b) => stable(a) === stable(b);
+const content = ({ changed, created, ...rest }) => rest, isWaiting = (i) => i.type === "waiting";
 const live = (doc) => Object.values(doc.items).filter((i) => !i.deleted);
 
 export const emptyRecords = () => ({ format: FORMAT, revision: 0, tags: [], items: {} });
@@ -50,6 +51,8 @@ export function mergeRecords(base, mine, theirs) {
     let keep;
     if (same(m, t) || same(b, m)) keep = t;
     else if (same(b, t)) keep = m;
+    else if (m && t && isWaiting(m) !== isWaiting(t)) keep = isWaiting(m) ? t : m;   // checked or dismissed on one device: that settles it
+    else if (m && t && !m.deleted && same(content(m), content(t))) keep = m.changed > t.changed ? m : t;   // the same thing done on both
     else if (!m || m.deleted) keep = t || m;         // an edit beats a deletion
     else if (!t || t.deleted) keep = m;
     else if (LATEST.has(m.type) && m.type === t.type) keep = m.changed > t.changed ? m : t;   // nothing the user wrote: no second version
@@ -63,7 +66,7 @@ export function mergeRecords(base, mine, theirs) {
   }
   // A report that was edited here and deleted there comes back, and so must the results that went with it.
   for (const [id, b] of Object.entries(base.items)) {
-    if (b.type !== "result" || !items[id]?.deleted || !items[b.entry] || items[b.entry].deleted) continue;
+    if ((b.type !== "result" && b.type !== "text") || !items[id]?.deleted || !items[b.entry] || items[b.entry].deleted) continue;
     const [edited] = [[mine, theirs], [theirs, mine]].filter(([x, y]) => x.items[b.entry] && !x.items[b.entry].deleted && y.items[b.entry]?.deleted).map(([x]) => x);
     if (edited?.items[id] && !edited.items[id].deleted) items[id] = edited.items[id];
   }

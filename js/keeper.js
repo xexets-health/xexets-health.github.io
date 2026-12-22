@@ -5,7 +5,7 @@ import { open, randomBytes, sealedWith, VaultError } from "./crypto.js";
 import { RecordStore, setUpVault, hasLeftovers, putAside, mergeRecords, startedFrom, emptyRecords, putItem } from "./records.js";
 import { ConflictError } from "./onedrive.js";
 import { drafts } from "./local.js";
-import { sendFile, fetchFile, relockFiles, removeFiles, filesIn } from "./files.js";
+import { sendFile, sendReading, fetchFile, relockFiles, removeFiles, filesIn } from "./files.js";
 import { draftAsNote } from "./entries.js";
 import { Session } from "./session.js";
 import { createPasskey, getPrf } from "./passkey.js";
@@ -208,6 +208,12 @@ export class Keeper {
     if (turn !== this.#turn) { bytes.fill(0); throw new KeeperError("locked"); }
     return bytes;
   }
+  async saveReading(reading) {
+    this.#need();
+    const turn = this.#turn, master = this.session.master.slice();
+    try { const f = await sendReading(this.drive, master, reading); if (turn !== this.#turn) throw new KeeperError("locked"); return f; } finally { master.fill(0); }
+  }
+  async openReading(f) { return JSON.parse(new TextDecoder().decode(await this.openFile({ ...f, name: "What was read" }))); }
   /** Tidying, only when everything is certain: any doubt or error means nothing is removed. */
   async removeUnused() {
     this.#need();

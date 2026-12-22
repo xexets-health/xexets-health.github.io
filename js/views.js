@@ -1,5 +1,5 @@
 // What the screens show: records in, plain lists out. Nothing here changes a record.
-import { items, entries, entryById, resultsOf, titleOf, extras, KINDS, HEALTH, lostResults } from "./entries.js";
+import { items, entries, entryById, resultsOf, titleOf, extras, KINDS, HEALTH, lostResults, docText } from "./entries.js";
 import { readValue, readRange, flagOf } from "./values.js";
 import { testById, convert, readUnit, showConverted, GROUPS } from "./catalogue.js";
 
@@ -82,7 +82,7 @@ const namesOf = (t) => (t ? [t.name, ...(t.names || [])] : []);
 
 /** filter: { text, kind, labels, year, place }, all optional, all of them must hold. */
 export function timeline(r, { text = "", kind = "", labels = [], year = "", place = "" } = {}) {
-  const extra = extras(r), want = words(text), tags = labels.map(plain), of = new Map(), years = new Map(), names = new Map();
+  const extra = extras(r), want = words(text), tags = labels.map(plain), of = new Map(), years = new Map(), names = new Map(), inside = want.length ? docText(r) : null;
   for (const x of items(r, "result")) if (of.has(x.entry)) of.get(x.entry).push(x); else of.set(x.entry, [x]);
   const testNames = (id) => { if (!names.has(id)) names.set(id, plain(namesOf(testById(id, extra)).join(" "))); return names.get(id); };
   for (const e of entries(r).sort(byDate).reverse()) {
@@ -90,7 +90,7 @@ export function timeline(r, { text = "", kind = "", labels = [], year = "", plac
     if (tags.length) { const has = e.labels.map(plain); if (!tags.every((t) => has.includes(t))) continue; }
     const list = of.get(e.id) || [];
     if (want.length) {
-      const all = `${plain([titleOf(e), KINDS[e.kind], ...e.labels, e.place, e.person, e.text, ...(e.files || []).map((f) => f.name), ...list.map((x) => `${x.name} ${x.raw} ${x.note}`)].join(" "))} ${list.map((x) => testNames(x.test)).join(" ")}`;
+      const all = `${plain([titleOf(e), KINDS[e.kind], ...e.labels, e.place, e.person, e.text, ...(e.files || []).flatMap((f) => [f.name, inside.get(f.id)]), ...list.map((x) => `${x.name} ${x.raw} ${x.note}`)].join(" "))} ${list.map((x) => testNames(x.test)).join(" ")}`;
       if (!want.every((w) => all.includes(w))) continue;
     }
     const y = e.date.slice(0, 4);
