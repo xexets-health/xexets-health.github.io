@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { OneDrive, ConflictError, DriveError, createSignIn, PIECE } from "../js/onedrive.js";
 
-const GRAPH = "https://graph.microsoft.com", ROOT = "/v1.0/me/drive/special/approot", UP = "https://upload.example/session";
+const GRAPH = "https://graph.microsoft.com", ROOT = "/v1.0/me/drive/special/approot", UP = "https://my.microsoftpersonalcontent.com/up";
 const json = (status, body = {}, headers = {}) => new Response(status === 204 ? null : JSON.stringify(body), { status, headers });
 // Answers requests with `handler` and records every one.
 function drive(handler) {
@@ -12,7 +12,7 @@ function drive(handler) {
     calls.push(c);
     return handler(c, calls.length);
   };
-  return { calls, waits, od: new OneDrive({ getToken: async () => "TOKEN", fetch, wait: async (ms) => { waits.push(ms); } }) };
+  return { calls, waits, od: new OneDrive({ getToken: async (o) => (o?.force ? "FRESH" : "TOKEN"), fetch, wait: async (ms) => { waits.push(ms); } }) };
 }
 const bytes = (n) => Uint8Array.from({ length: n }, (_, i) => i % 251);
 
@@ -22,7 +22,7 @@ test("missing file is null", async () => {
 
 test("reads bytes and version, without sending the token to the download link", async () => {
   const { od, calls } = drive((c) => c.url.startsWith(GRAPH)
-    ? json(200, { eTag: "v1", "@microsoft.graph.downloadUrl": "https://download.example/x" }) : new Response(bytes(5)));
+    ? json(200, { eTag: "v1", "@microsoft.graph.downloadUrl": "https://my.microsoftpersonalcontent.com/down/x" }) : new Response(bytes(5)));
   assert.deepEqual(await od.read("files/a.bin"), { bytes: bytes(5), etag: "v1" });
   assert.equal(calls[0].headers.get("authorization"), "Bearer TOKEN");
   assert.equal(calls[1].headers.get("authorization"), null);
@@ -43,7 +43,7 @@ test("conflict", async () => {
 
 test("only the app folder", async () => {
   const { od, calls } = drive((c) => c.method === "DELETE" ? json(204) : c.method === "POST" ? json(200, { uploadUrl: UP })
-    : json(200, { eTag: "v", "@microsoft.graph.downloadUrl": "https://download.example/x" }));
+    : json(200, { eTag: "v", "@microsoft.graph.downloadUrl": "https://my.microsoftpersonalcontent.com/down/x" }));
   await od.read("a.bin"); await od.write("a b.bin", bytes(1)); await od.uploadLarge("c.bin", bytes(1)).catch(() => {}); await od.remove("a.bin");
   for (const c of calls.filter((c) => c.url.startsWith(GRAPH))) assert.ok(new URL(c.url).pathname.startsWith(ROOT + ":/"), c.url);
 });
@@ -60,8 +60,8 @@ function session(total, { trouble = () => null, lose = () => false, final = json
   const got = new Uint8Array(total); let next = 0, puts = 0;
   const d = drive((c) => {
     if (c.method === "POST") return json(200, { uploadUrl: UP });
-    if (c.url.startsWith(GRAPH)) return next === total ? json(200, { eTag: "done", "@microsoft.graph.downloadUrl": "https://download.example/x" }) : json(404);
-    if (c.url.startsWith("https://download.example")) return new Response(got.slice());
+    if (c.url.startsWith(GRAPH)) return next === total ? json(200, { eTag: "done", "@microsoft.graph.downloadUrl": "https://my.microsoftpersonalcontent.com/down/x" }) : json(404);
+    if (c.url.startsWith("https://my.microsoftpersonalcontent.com/down")) return new Response(got.slice());
     if (next === total) return json(404);
     if (c.method === "GET") return json(200, { nextExpectedRanges: [`${next}-`] });
     const t = trouble(++puts); if (t) return t;
@@ -114,7 +114,7 @@ test("token stays with Graph", async () => {
 // Seen once on a real account: the very first save answered 404 although the file was stored.
 test("a new file saved despite a 404 reply counts as saved", async () => {
   const { od, calls } = drive((c) => c.method === "PUT" ? json(404)
-    : c.url.startsWith(GRAPH) ? json(200, { eTag: "v1", "@microsoft.graph.downloadUrl": "https://download.example/x" }) : new Response(bytes(5)));
+    : c.url.startsWith(GRAPH) ? json(200, { eTag: "v1", "@microsoft.graph.downloadUrl": "https://my.microsoftpersonalcontent.com/down/x" }) : new Response(bytes(5)));
   assert.equal(await od.write("a.bin", bytes(5)), "v1");
   assert.equal(calls.filter((c) => c.method === "PUT").length, 1);
 });
@@ -128,7 +128,7 @@ test("a new file that really wasn't saved is sent again", async () => {
 
 test("a different file found after a 404 reply is a conflict", async () => {
   const { od } = drive((c) => c.method === "PUT" ? json(404)
-    : c.url.startsWith(GRAPH) ? json(200, { eTag: "v9", "@microsoft.graph.downloadUrl": "https://download.example/x" }) : new Response(bytes(6)));
+    : c.url.startsWith(GRAPH) ? json(200, { eTag: "v9", "@microsoft.graph.downloadUrl": "https://my.microsoftpersonalcontent.com/down/x" }) : new Response(bytes(6)));
   await assert.rejects(od.write("a.bin", bytes(5)), ConflictError);
 });
 
@@ -159,7 +159,7 @@ function store({ initial = null, faults = {}, readable = true } = {}) {
     }
     if (!readable) throw new TypeError("network");
     if (!c.url.startsWith(GRAPH)) return new Response(file);
-    return file ? json(200, { eTag: tag(), "@microsoft.graph.downloadUrl": "https://download.example/x" }) : json(404);
+    return file ? json(200, { eTag: tag(), "@microsoft.graph.downloadUrl": "https://my.microsoftpersonalcontent.com/down/x" }) : json(404);
   });
   return { ...d, puts: () => puts, file: () => file };
 }
@@ -221,6 +221,7 @@ function signIn(error) {
   class InteractionRequiredAuthError extends Error {}
   class PublicClientApplication {
     initialize() {} handleRedirectPromise() {} getAllAccounts() { return [{ username: "invented" }]; }
+    logoutRedirect() {}
     acquireTokenSilent(o) { seen.asked = o; if (error) throw error === "expired" ? new InteractionRequiredAuthError() : new Error("network"); return { accessToken: "T" }; }
     acquireTokenRedirect() { seen.redirects++; } loginRedirect() { seen.redirects++; }
   }
@@ -264,4 +265,88 @@ test("listing never sends the token to another site", async () => {
   const { od, calls } = drive(() => json(200, { value: [], "@odata.nextLink": "https://evil.example/x" }));
   await assert.rejects(od.list("files"), DriveError);
   assert.equal(calls.length, 1);
+});
+
+// ------------------------------------------------------------------ hardening
+const meta = (n, extra) => json(200, { eTag: "v1", size: n, "@microsoft.graph.downloadUrl": `https://my.microsoftpersonalcontent.com/down?${Math.random()}`, ...extra });
+
+test("a download is tried again with a fresh link", async () => {
+  let n = 0;
+  const { od, calls } = drive((c) => { if (c.url.startsWith(GRAPH)) return meta(5); if (++n === 1) return json(503); if (n === 2) throw new TypeError("network"); return new Response(bytes(5)); });
+  assert.deepEqual((await od.read("a.bin")).bytes, bytes(5));
+  assert.equal(new Set(calls.filter((c) => !c.url.startsWith(GRAPH)).map((c) => c.url)).size, 3);
+  await assert.rejects(drive((c) => (c.url.startsWith(GRAPH) ? meta(5) : json(503))).od.read("a.bin"), (e) => e.status === 503);
+});
+
+test("a download of the wrong size is never accepted", async () => {
+  let n = 0;
+  const { od } = drive((c) => (c.url.startsWith(GRAPH) ? meta(5) : new Response(bytes(++n === 1 ? 3 : 5))));
+  assert.equal((await od.read("a.bin")).bytes.length, 5);
+  await assert.rejects(drive((c) => (c.url.startsWith(GRAPH) ? meta(5) : new Response(bytes(3)))).od.read("a.bin"), /complete/);
+});
+
+test("downloads never come from the browser's cache", async () => {
+  let seen; const od = new OneDrive({ getToken: async () => "T", wait: async () => {}, fetch: async (u, o) => { if (u.startsWith(GRAPH)) return meta(1); seen = o; return new Response(bytes(1)); } });
+  await od.read("a.bin"); assert.equal(seen.cache, "no-store");
+});
+
+test("an expired token is replaced once; then it's a sign-in problem", async () => {
+  const { od, calls } = drive((c) => (c.headers.get("authorization") === "Bearer FRESH" ? json(200, { eTag: "v2" }) : json(401)));
+  assert.equal(await od.write("a.bin", bytes(1), "v1"), "v2");
+  assert.equal(calls.length, 2);
+  await assert.rejects(drive(() => json(401)).od.write("a.bin", bytes(1), "v1"), (e) => e.code === "signin");
+});
+
+test("waits are capped at a minute", async () => {
+  const { od, waits } = drive((c, n) => (n === 1 ? json(429, {}, { "Retry-After": "3600" }) : json(200, { eTag: "v2" })));
+  await od.write("a.bin", bytes(1), "v1"); assert.deepEqual(waits, [60000]);
+});
+
+test("a request that never answers counts as a lost connection", async () => {
+  const od = new OneDrive({ getToken: async () => "T", wait: async () => {}, limits: { quick: 20, transfer: 20 },
+    fetch: (u, o) => new Promise((_, no) => { const keep = setTimeout(() => {}, 1000); o.signal.addEventListener("abort", () => { clearTimeout(keep); no(o.signal.reason); }); }) });
+  await assert.rejects(od.read("a.bin"), (e) => e.code === "offline");
+});
+
+test("a long upload over a poor connection carries on as long as it progresses", async () => {
+  const total = PIECE * 9; const s = session(total, { trouble: (n) => (n % 2 ? json(503) : null) });
+  assert.equal(await s.od.uploadLarge("a.bin", bytes(total)), "done");
+});
+
+test("OneDrive asking for a different piece is followed", async () => {
+  const total = PIECE + 10, s = session(total, { trouble: (n) => (n === 1 ? json(416) : null) });
+  assert.equal(await s.od.uploadLarge("a.bin", bytes(total)), "done");
+});
+
+test("an empty file is refused before anything is sent", async () => {
+  const { od, calls } = drive(() => json(200)); await assert.rejects(od.uploadLarge("a.bin", bytes(0)), /empty/); assert.equal(calls.length, 0);
+});
+
+test("an address the page's policy doesn't allow is named", async () => {
+  const d = drive((c) => (c.url.startsWith(GRAPH) ? meta(1, { "@microsoft.graph.downloadUrl": "https://other.example/x?token=secret" }) : new Response(bytes(1))));
+  await assert.rejects(d.od.read("a.bin"), (e) => e.code === "address" && e.message.includes("other.example") && !e.message.includes("secret"));
+  assert.equal(d.calls.length, 1);
+});
+
+test("failures to list, look up or delete are errors", async () => {
+  for (const f of [(o) => o.list("files"), (o) => o.read("a.bin"), (o) => o.remove("a.bin")]) await assert.rejects(f(drive(() => json(403)).od), (e) => e.status === 403);
+  await drive(() => json(404)).od.remove("a.bin");
+});
+
+function accounts(all, returned) {
+  class PublicClientApplication { initialize() {} handleRedirectPromise() { return returned ? { account: returned } : null; } getAllAccounts() { return all; } }
+  return createSignIn({ clientId: "x", redirectUri: "https://app.example/", msal: { PublicClientApplication } });
+}
+const one = { homeAccountId: "1" }, two = { homeAccountId: "2" };
+
+test("uses the account chosen before, not whichever comes first", async () => {
+  const s = accounts([one, two]); assert.equal(await s.init("2"), true); assert.equal(s.accountId, "2");
+  assert.equal(await accounts([one]).init("2"), false);
+  const only = accounts([one]); assert.equal(await only.init(), true); assert.equal(only.accountId, "1");
+});
+
+test("signing in with a different account is noticed", async () => {
+  const s = accounts([one, two], two); await s.init("1");
+  assert.deepEqual([s.accountId, s.accountChanged], ["2", true]);
+  const t = accounts([one], one); await t.init("1"); assert.equal(t.accountChanged, false);
 });

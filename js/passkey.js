@@ -25,6 +25,7 @@ async function ask(credentials, method, publicKey) {
   return { credentialId: new Uint8Array(c.rawId), prf: secret?.length === 32 ? secret : null };
 }
 
+/** prf is null when the passkey was made but the second prompt was cancelled: finish with getPrf(), don't create another. */
 export async function createPasskey(credentials = globalThis.navigator?.credentials) {
   const made = await ask(credentials, "create", {
     rp: { name: NAME, id: globalThis.location?.hostname },
@@ -35,7 +36,9 @@ export async function createPasskey(credentials = globalThis.navigator?.credenti
     extensions: { prf },
   });
   // Some browsers only give the secret when the passkey is used, not when it is made.
-  return made.prf ? made : { ...made, prf: await getPrf(made.credentialId, credentials) };
+  if (made.prf) return made;
+  try { return { ...made, prf: await getPrf(made.credentialId, credentials) }; }
+  catch (e) { if (e.code === "cancelled") return made; throw e; }
 }
 
 export async function getPrf(credentialId, credentials = globalThis.navigator?.credentials) {
