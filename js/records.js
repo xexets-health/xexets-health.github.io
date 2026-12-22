@@ -1,16 +1,17 @@
 // All records, in one encrypted file (records.bin), changed from several devices and merged item by item.
 import { seal, open, randomBytes, keyId, VaultError } from "./crypto.js";
 import { readVault, writeVault, finishReset } from "./vault.js";
-import { ConflictError } from "./onedrive.js";
+import { ConflictError, DriveError } from "./onedrive.js";
 
 const FORMAT = 1, TAGS = 200, KEEP = 12, WEEK = 7 * 86400000;
-const EMPTY_SIZE = 150;   // records.bin with nothing in it is smaller than this
+export const EMPTY_SIZE = 150;   // records.bin with nothing in it is smaller than this
 const FILE = "records.bin", VAULT = "vault.json", FOLDERS = ["files", "suggestions", "backups"];
 
 const MESSAGES = {
   missing: "The records file is missing from OneDrive.",
   rollback: "OneDrive has an older copy of your records than this device.",
   "newer-format": "These records were saved by a newer version of the app. Reload to update.",
+  closed: "The records are locked.",
   exists: "There is already a vault in this OneDrive.",
   leftover: "OneDrive has encrypted records, but the file that unlocks them is missing.",
 };
@@ -96,9 +97,16 @@ export class RecordStore {
   #base = null; #etag = null; #seen = null; #queue = Promise.resolve();
 
   /** olds: earlier master keys, while an exposed-password reset is finishing. */
-  constructor({ drive, local, master, vaultId = null, olds = [], now = Date.now }) { Object.assign(this, { drive, local, master, vaultId, olds, now }); }
+  constructor({ drive, local, master, vaultId = null, olds = [], now = Date.now }) { Object.assign(this, { drive, local, master: master.slice(), vaultId, olds: olds.map((k) => k.slice()), now }); }
 
-  #serial(work) { const p = this.#queue.then(work); this.#queue = p.catch(() => {}); return p; }
+  /** Lets a save in progress finish, then wipes the keys. Uses its own copies, so locking can wipe the session's at once. */
+  close() {
+    this.closing = true;
+    return this.#queue.then(() => { for (const k of [this.master, ...this.olds]) k.fill(0); this.records = this.#base = this.rollback = null; });
+  }
+  #stillOpen() { if (this.closing) throw new RecordsError("closed"); }
+
+  #serial(work) { if (this.closing) return Promise.reject(new RecordsError("closed")); const p = this.#queue.then(work); this.#queue = p.catch(() => {}); return p; }
 
   async #open(type, id, blob) {
     for (const key of [this.master, ...this.olds]) {
@@ -116,14 +124,17 @@ export class RecordStore {
     if (!blob) return;
     let d;
     try { d = JSON.parse(new TextDecoder().decode(await this.#open("device", "records", blob))); }
-    catch {   // another vault's, damaged, or left behind by a reset elsewhere. It may hold unsent changes, so keep it.
+    catch {   // another vault's, damaged, or left behind by a reset elsewhere. If it has unsent changes, keep it.
+      if (!await this.local.get("unsent")) return;
       await this.local.set("stranded", blob);
       this.strandedCopy = true; return;
     }
     this.#base = d.base; this.#etag = d.etag; this.unsent = !!d.mine; this.records = d.mine || d.base;
   }
   async #toDevice() {
+    if (this.retired) return;   // a newer store has taken over this device's copy
     await this.local.set("device", await seal(this.master, "device", "records", encode({ base: this.#base, etag: this.#etag, mine: this.unsent ? this.records : null })));
+    await this.local.set("unsent", this.unsent);
     if (this.#seen) await this.local.set("seen", this.#seen);
   }
 
@@ -148,7 +159,7 @@ export class RecordStore {
       await this.#fromDevice();
       let r;
       try { r = await this.#remote(); }
-      catch (e) { if (e.code === "offline" && this.records) return { records: this.records, source: "device", conflicts: [] }; throw e; }
+      catch (e) { if (e instanceof DriveError && this.records) return { records: this.records, source: "device", problem: e.code || "failed", conflicts: [] }; throw e; }
       if (!this.unsent) {
         this.records = this.#base = r.doc; this.#etag = r.etag; this.#saw(r.doc);
         await this.#toDevice();
@@ -273,33 +284,37 @@ export class RecordStore {
 
   // ---------------------------------------------------------------- after an exposed password
   /** Re-encrypts everything still locked with an older key. Safe to stop at any point and run again, on any device. */
-  continueReset(onProgress = () => {}) {
-    return this.#serial(async () => {
-      if (!this.olds.length) return { failed: [] };
-      const id = await keyId(this.master), done = new Set(), failed = [];
-      const current = (b) => hex(b.slice(4, 8)) === id;
+  async continueReset(onProgress = () => {}) {
+    if (!this.olds.length) return { failed: [] };
+    const id = await keyId(this.master), done = new Set([FILE]), failed = [];
+    const current = (b) => hex(b.slice(4, 8)) === id;
+    await this.#serial(async () => {
       const f = await this.drive.read(FILE);
       if (!f) throw new RecordsError("missing");
       if (!current(f.bytes) || this.unsent) await this.#send(true);
-      done.add(FILE);
-      for (;;) {   // list again afterwards, in case another device added a file meanwhile
-        const paths = [];
-        for (const folder of FOLDERS) for (const x of await this.drive.list(folder)) paths.push(`${folder}/${x.name}`);
-        const todo = paths.filter((p) => !done.has(p));
-        onProgress(done.size, done.size + todo.length);
-        if (!todo.length) break;
-        for (const [n, path] of todo.entries()) {
-          if (!await this.#reseal(path, current)) failed.push(path);
-          done.add(path);
-          onProgress(done.size, done.size + todo.length - n - 1);
-        }
-      }
-      if (failed.length) return { failed };   // keep the older key: it may still be needed for these
-      const v = await this.drive.read(VAULT), vault = readVault(v.bytes);
-      if (vault.keyId === id) await this.drive.write(VAULT, writeVault(finishReset(vault)), v.etag);
-      this.olds = [];
-      return { failed };
     });
+    for (;;) {   // list again afterwards, in case another device added a file meanwhile. Saving still works during this.
+      const paths = [];
+      for (const folder of FOLDERS) for (const x of await this.drive.list(folder)) paths.push(`${folder}/${x.name}`);
+      const todo = paths.filter((p) => !done.has(p));
+      onProgress(done.size, done.size + todo.length);
+      if (!todo.length) break;
+      for (const [n, path] of todo.entries()) {
+        this.#stillOpen();
+        if (!await this.#reseal(path, current)) failed.push(path);
+        done.add(path);
+        onProgress(done.size, done.size + todo.length - n - 1);
+      }
+    }
+    this.#stillOpen();
+    if (failed.length) return { failed };   // keep the older key: it may still be needed for these
+    for (let i = 0; i < 4; i++) {
+      const v = await this.drive.read(VAULT), vault = readVault(v.bytes);
+      if (vault.keyId !== id || !vault.previous.length) break;
+      try { await this.drive.write(VAULT, writeVault(finishReset(vault)), v.etag); break; } catch (e) { if (!(e instanceof ConflictError)) throw e; }
+    }
+    this.olds = [];
+    return { failed };
   }
 
   async #reseal(path, current) {

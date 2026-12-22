@@ -18,7 +18,8 @@ export class VaultError extends Error {
 
 export const randomBytes = (n) => globalThis.crypto.getRandomValues(new Uint8Array(n));
 
-function checkKey(k) { if (!(k instanceof Uint8Array) || k.length !== KEY) throw new VaultError("format"); }
+/** An all-zero key is one that was wiped on locking. Never encrypt with it. */
+function checkKey(k) { if (!(k instanceof Uint8Array) || k.length !== KEY || k.every((b) => b === 0)) throw new VaultError("format"); }
 function checkName(...names) { for (const n of names) if (typeof n !== "string" || !/^[a-z0-9-]+$/.test(n)) throw new VaultError("format"); }
 
 export async function passwordKey(password, salt, iterations = MIN_ROUNDS) {
@@ -86,11 +87,13 @@ const fileHeader = async (master) => join(FILE, await keyTag(master));
 
 export async function seal(master, type, id, bytes) {
   checkKey(master); checkName(type, id);
+  master = master.slice();   // locking may wipe the caller's copy before this finishes
   return encrypt(await fileKey(master, type, id), await fileHeader(master), `|${type}|${id}`, bytes);
 }
 
 export async function open(master, type, id, blob) {
   checkKey(master); checkName(type, id);
+  master = master.slice();
   const header = await fileHeader(master);
   checkHeader(blob, FILE, header.length);
   if (header.some((b, i) => blob[i] !== b)) throw new VaultError("key");

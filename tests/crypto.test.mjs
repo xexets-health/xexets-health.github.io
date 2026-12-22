@@ -120,3 +120,15 @@ test("stored vectors", async () => {
 test("the key ID in a file is the key's own", async () => {
   assert.equal(hex((await seal(master, "files", "a", text)).slice(4, 8)), await keyId(master));
 });
+
+test("a key wiped while a file is being sealed doesn't lock it with a blank key", async () => {
+  const k = master.slice(), going = seal(k, "files", "a", text);
+  k.fill(0);
+  assert.deepEqual(await open(master, "files", "a", await going), text);
+});
+
+test("a wiped key is refused", async () => {
+  const blank = new Uint8Array(32);
+  await assert.rejects(seal(blank, "files", "a", text), VaultError);
+  await assert.rejects(keyId(blank), VaultError);
+});

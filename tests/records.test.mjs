@@ -267,3 +267,14 @@ test("a device still using the old key can't overwrite after a reset", async () 
   assert.deepEqual([r.sent, r.problem], [false, "key"]);
   assert.deepEqual(texts(await loaded(await w.open())), ["one", "two"]);
 });
+
+test("locking during a save: it finishes with the right key, then the store is unusable", async () => {
+  const w = await world(), key = V.master.slice(), a = new RecordStore({ drive: w.drive, local: memoryLocal(), master: key, vaultId: V.vault.vaultId, now: w.now });
+  await a.load();
+  const saving = w.add(a, "just in time");
+  key.fill(0); await a.close();
+  assert.equal((await saving).sent, true);
+  assert.deepEqual(texts(await loaded(w.device())), ["just in time"]);
+  assert.equal(a.records, null);
+  await assert.rejects(w.add(a, "too late"));
+});

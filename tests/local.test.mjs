@@ -22,7 +22,7 @@ test("a draft can't be opened under another name or key", async () => {
   await d.save("a", { x: 1 });
   await l.set("draft:b", await l.get("draft:a"));
   await assert.rejects(d.load("b"), VaultError);
-  await assert.rejects(drafts(l, new Uint8Array(32)).load("a"), VaultError);
+  await assert.rejects(drafts(l, new Uint8Array(32).fill(8)).load("a"), VaultError);
 });
 
 test("clear leaves nothing", async () => {
