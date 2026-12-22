@@ -1,7 +1,7 @@
 // Keeps one complete copy of the app itself on the device, so it opens without a connection.
 // Records never pass through here, and neither does anything sent to Microsoft.
 // VERSION and FILES are written by scripts/stamp.mjs.
-const VERSION = "records-f4914f59f103";
+const VERSION = "records-a39788d97616";
 const FILES = {
   "./": "sha256-uTwq8p8l6L4oPRb5YY6UIaI5Qp4hB8d+CqV/NSaCUWo=",
   "app.css": "sha256-+0diqDGG35j62FHtTlM92KqBqMz4Hqs4wZlZLB0ZypI=",
@@ -10,7 +10,7 @@ const FILES = {
   "icons/icon-192.png": "sha256-pdFDNrcrU2wQne0nsdJ6nzYoNavYIRGtzCkN444GHXY=",
   "icons/icon-512.png": "sha256-D3j3y5ueuiczp63UT4Y5X6r3tlTa/rv1V7MRcKCH44Y=",
   "js/app.js": "sha256-27g0GXaP63/i/hh5b2s7BHmSbs8quK1ZhufctR5nN5g=",
-  "js/catalogue.js": "sha256-n11JEqpaO6TEuCD0MyAqcC6MdEUmXT8XSb8wTnIxlMY=",
+  "js/catalogue.js": "sha256-JzId/Fy4/I/zrj6W//YsNf1nkNykCjb0xhXVPBdHVx8=",
   "js/chart.js": "sha256-XMQlzi+OGixHHjPKGG9zfurqsWjsUu7k4zLS3mrNjTI=",
   "js/crypto.js": "sha256-WRbDJtDbl4KjKO5V1eUFdZsFF2chIuGA9T9LXRCLTpI=",
   "js/entries.js": "sha256-J8JrpAgnShOL44JNo9XvLhe+dyJOuuws2UopfmYXkAk=",

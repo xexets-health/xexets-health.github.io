@@ -1,7 +1,7 @@
 // Drives the real screens in ?demo with a Chromium test browser, if one is installed. Invented data only.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bin, page, start } from "./browser.mjs";
+import { bin, page, start, sleep } from "./browser.mjs";
 
 test("screens", { skip: !bin && "no Chromium test browser found", concurrency: true }, async (t) => {
   await start(t);
@@ -227,4 +227,3 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
     }),
   ]);
 });
-test.after(async () => { browser?.kill(); server?.closeAllConnections(); server?.close(); await sleep(500); if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); });

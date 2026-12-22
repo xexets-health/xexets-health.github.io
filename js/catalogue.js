@@ -157,6 +157,7 @@ const SAME = { "iu/l": "U/L", "µu/ml": "µIU/mL", "mu/l": "mIU/L", "mu/ml": "mI
 const unitNames = new Map([...UNITS.map((u) => [unitKey(u), u]), ...Object.entries(SAME)]);
 /** The usual way of writing a unit, or the text itself if the unit isn't known. */
 export const readUnit = (text) => unitNames.get(unitKey(String(text))) || String(text).trim();
+export const isUnit = (text) => unitNames.has(unitKey(String(text)));
 
 const line = (f) => (Array.isArray(f) ? f : [f, 0]);
 /** null when there is no safe conversion. */

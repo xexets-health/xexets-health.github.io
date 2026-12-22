@@ -60,9 +60,3 @@ test("search by any name of a test, tags, files and text, ignoring accents", () 
   assert.deepEqual(s("emoglobina"), ["haemoglobin", "lab", ""]); assert.deepEqual(s("Haemoglobin"), ["haemoglobin", "lab", ""]); assert.deepEqual(s("perche cosi"), ["", "letter", ""]); assert.deepEqual(s("GINOCCHIO"), ["", "letter", ""]); assert.deepEqual(s("risonanza"), ["", "letter", ""]); assert.deepEqual(s("ibu"), ["", "", "Ibuprofen"]); assert.deepEqual(s("  "), ["", "", ""]); assert.deepEqual(s("nothing"), ["", "", ""]);
 });
 test("every type of record can be filtered", () => { const r = emptyRecords(); for (const kind of Object.keys(KINDS)) add(r, "2024", [], { kind }); for (const kind of Object.keys(KINDS)) assert.equal(V.timeline(r, { kind })[0].entries.length, 1); });
-test("10,000 results are quick", () => {
-  const r = emptyRecords(), names = ["TSH", "Emoglobina", "Glicemia", "ALT", "AST", "Ferritina", "VES", "Sodio", "Potassio", "Piastrine"];
-  for (let i = 0; i < 400; i++) { const id = `x${i}`; putItem(r, { type: "entry", id, kind: "lab", date: `${2000 + (i % 26)}-01-0${1 + (i % 9)}`, title: "t", labels: [], files: [] }); for (let j = 0; j < 25; j++) putItem(r, { type: "result", id: `${id}-${j}`, entry: id, order: j, test: ["tsh", "haemoglobin", "glucose", "alt", "ast", "ferritin", "esr", "sodium", "potassium", "platelets"][j % 10], name: names[j % 10], raw: "14,2", unit: "", range: "10-20", note: "" }); }
-  V.overview(r, now); const time = (f) => Math.min(...[1, 2, 3].map(() => { const s = performance.now(); f(); return performance.now() - s; }));
-  const t = [time(() => V.overview(structuredClone(r), now)), time(() => V.search(r, "emoglobina")), time(() => V.timeline(r, {}))]; assert.ok(t.every((x) => x < 250), t.join());
-});

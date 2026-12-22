@@ -29,6 +29,10 @@ test("reading", { skip: !bin && "no Chromium test browser found", concurrency: t
     t.test("a tilted photo with a shadow: every number is right (the lab's * may not be)", async (tt) => { assert.deepEqual(await run(tt, "const a=await photo({tilt:1.5,blur:.3,shade:true}); return [has(a), has(a).length?lines(a):0]"), [[], 0]); }),
     t.test("a small photo is enlarged first", async (tt) => { assert.deepEqual(await run(tt, "return has(await photo({long:1300}))"), []); }),
     t.test("a photo taken sideways or upside down", async (tt) => { assert.deepEqual(await run(tt, "const a=await photo({turn:90,long:2200}), b=await photo({turn:180,long:2200}); return [has(a),a.pages[0].turn,has(b),b.pages[0].turn]"), [[], 270, [], 180]); }),
+    t.test("from file to suggestion: a PDF, a scan and a photo of the same report", async (tt) => {
+      const r = await run(tt, "const {suggest}=await import('/js/suggest.js'), x={tests:[],names:{},pins:new Set()}, S=async(b,kind)=>{const s=suggest(await R.readFile(b,{kind}),x,new Date(2026,11,22)); return [s.kind,s.date,s.dateIs,s.patient,s.left.length,s.rows.filter((a,i)=>a.raw.replace(/[ *+]/g,'')!==P.ROWS[i][1].replace(/[ *]/g,'')||a.name!==P.ROWS[i][0]).map(a=>[a.name,a.raw]),s.rows.length]}; return [await S(P.makePdf([{texts:P.REPORT}]),'pdf'),await S(P.makePdf([{jpeg:await jpeg()}]),'pdf'),await S((await jpeg({tilt:1.5,blur:.3,shade:true})).data,'image/jpeg'),await S((await jpeg({long:1300})).data,'image/jpeg')]");
+      for (const x of r) assert.deepEqual(x, ["lab", "2026-11-12", "sample", "PROVA INVENTATA", 0, [], 11]);
+    }),
     t.test("nothing on the page, a damaged file and a locked PDF each say so", async (tt) => {
       const r = await run(tt, "const none=await photo({texts:[],long:1200}); return [none.pages[0].lines.length, await fails(()=>R.readFile(new Uint8Array(400).fill(65),{kind:'pdf'})), await fails(()=>R.readFile(new Uint8Array(400),{kind:'image/jpeg'}))]");
       assert.equal(r[0], 0); assert.deepEqual(r.slice(1).map((x) => x[0]), ["ReadError", "ReadError"]); assert.match(r[1][1], /damaged/);
