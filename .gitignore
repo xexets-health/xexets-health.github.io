@@ -6,3 +6,5 @@ private/
 .superpowers/
 *.log
 .claude/
+# Original artwork stays local; the app uses resized copies.
+icons/* *.png

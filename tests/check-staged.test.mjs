@@ -22,7 +22,7 @@ function run(name) {
 }
 
 test("refuses documents and private files", () => {
-  for (const f of ["a.pdf", "scan.JPG", "x.heic", "docs/spec.md", "private/a.json", "b.docx", "photo.png", "referto è.pdf", "icons/scan.pdf"]) {
+  for (const f of ["a.pdf", "scan.JPG", "x.heic", "docs/spec.md", "private/a.json", "b.docx", "photo.png", "referto è.pdf", "icons/scan.pdf", "icons/My photo.png", "icons/IMG_1234.jpg"]) {
     const r = run(f);
     assert.equal(r.status, 1, f);
     assert.ok(r.stderr.includes(f), `names ${f}`);
