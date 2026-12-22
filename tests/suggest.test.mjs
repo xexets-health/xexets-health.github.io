@@ -75,3 +75,47 @@ test("a row's place keeps its columns apart, so the picture can leave out the sp
 test("a line with a number that wasn't understood is always shown", () => {
   const s = run(table([["TSH", "1,82", "mUI/L", "0,27 - 4,20"], ["", "", "", ""], ["12,5", "", "", ""]])); assert.deepEqual(s.left.map((l) => [l.text, l.at.page]), [["12,5", 1]]);
 });
+
+// ------------------------------------------------------------------ found by the review of 22 December
+const FIVE = [40, 200, 270, 350, 440], five = (old, y = 140) => [[40, y, "Esame"], [200, y, "Risultato"], ...(old ? [[270, y, old]] : []), [350, y, "Unità"], [440, y, "Valori di riferimento"]];
+const OLD = [["Ferritina", "", "88", "ng/mL", "30 - 400"], ["Glicemia", "92", "105", "mg/dL", ""]];
+test("however the old column is headed, an old result is never suggested as the new one", () => {
+  for (const h of ["Prec.", "Esito prec.", "Valore prec.", "Ris. prec.", "Val. preced.", "Ultimo", "03/02/2025", "Colonna X", ""]) {
+    const s = run(table(OLD, { head: five(h), col: FIVE })); assert.ok(!s.rows.some((r) => /88|105/.test(r.raw)), `${h}: ${JSON.stringify(short(s))}`); assert.ok(s.left.some((l) => l.text.includes("88")) || !h, `${h}: the old 88 is shown`);
+    if (["Colonna X", ""].includes(h)) assert.ok(s.rows.every((r) => !r.clear), h);
+  }
+});
+test("a heading over two lines still names the old column", () => {
+  for (const head of [[...five("Risultato"), [200, 151, "attuale"], [270, 151, "precedente"]], [...five(""), [270, 151, "precedente"]], [[270, 129, "Precedente"], ...five("Risultato")]]) {
+    const s = run(table(OLD, { head, col: FIVE, y: 175 })); assert.ok(!s.rows.some((r) => /88|105/.test(r.raw)), JSON.stringify(short(s))); assert.equal(s.rows.find((r) => r.name === "Glicemia").raw, "92");
+  }
+});
+test("two numbers under one heading are never joined", () => {
+  const s = run(table([["Glicemia", "92", "105", "mg/dL", ""]], { head: five("Risultato"), col: FIVE })); assert.equal(s.rows[0].raw, "92"); assert.equal(s.rows[0].clear, false); assert.match(s.rows[0].why.join(" "), /105/);
+});
+test("each part of a row's picture carries the heading above it", () => { assert.deepEqual(one(["TSH", "1,82", "mUI/L", "0,27 - 4,20"]).at.parts.map((q) => q.head), ["Esame", "Risultato", "Unità", "Valori di riferimento"]); });
+const GLU = ["Glucosio", "92", "mg/dL", "70 - 100"], CREA = ["Creatinina", "0,93", "mg/dL", "0,70 - 1,20"];
+const notUrine = (s, name) => { const r = s.rows.find((x) => x.name === name); assert.ok(r, name); assert.ok(!(r.clear && /^urine/.test(r.test || "")), JSON.stringify([r.test, r.clear])); return r; };
+test("blood on a page after the urine page isn't filed as urine", () => {
+  const p1 = table([["ESAME URINE"], ["pH", "6,0", "", "5,0 - 7,5"]]), p2 = [[40, 122, "CHIMICA CLINICA"], ...table([GLU, CREA])], s = run([p1, p2]); assert.equal(notUrine(s, "Glucosio").test, "glucose"); assert.equal(notUrine(s, "Creatinina").test, "creatinine");
+  assert.equal(notUrine(run([p1, table([GLU])]), "Glucosio").clear, false);   // nothing says which: never clear
+});
+test("a comment or a test name that mentions urine isn't a heading", () => {
+  const comment = run(table([["CHIMICA CLINICA"], CREA, ["Si consiglia di ripetere anche esame delle urine"], GLU])); assert.equal(notUrine(comment, "Glucosio").test, "glucose");
+  const split = run([...HEAD, [40, 160, "CHIMICA CLINICA"], [40, 180, "Albumina urinaria"], [220, 191, "12"], [310, 191, "mg/L"], [400, 191, "< 20"], ...GLU.map((t, i) => [COL[i], 215, t])]); assert.equal(notUrine(split, "Glucosio").test, "glucose");
+});
+test("rows above a page's first heading are never dropped", () => {
+  const rows = [["Ferritina", "88", "ng/mL", "30 - 400"], ["Vitamina D", "18,6 *", "ng/mL", "30,0 - 100,0"]], early = rows.flatMap((r, i) => r.map((t, c) => [COL[c], 60 + i * 20, t])), tsh = table([["TSH", "1,82", "mUI/L", "0,27 - 4,20"]]);
+  for (const s of [run([tsh, [...early, ...tsh]]), run([...early, ...tsh])]) { const all = [...s.rows.map((r) => r.raw), ...s.left.map((l) => l.text)].join(" | "); assert.match(all, /88/); assert.match(all, /18,6/); }
+  assert.equal(run(REPORT).left.length, 0);
+});
+test("dates: a label above counts, a bare date on a lab report doesn't, and acceptance isn't the sample", () => {
+  const rows = table([["TSH", "1,82", "mUI/L", "0,27 - 4,20"]]), date = (...top) => { const s = run([...top, ...rows]); return [s.date, s.dateIs]; };
+  assert.deepEqual(date([40, 60, "Data di nascita"], [200, 60, "Sesso"], [40, 73, "01/01/1970"], [200, 73, "M"]), ["", ""]); assert.deepEqual(date([40, 60, "20/11/2026"]), ["", ""]);
+  assert.deepEqual(date([40, 60, "Data prelievo"], [40, 73, "12/11/2026"]), ["2026-11-12", "sample"]); assert.deepEqual(date([40, 60, "Data accettazione: 12/11/2026"]), ["2026-11-12", ""]);
+});
+test("the patient's name, however it is printed; never a number", () => {
+  const rows = table([["TSH", "1,82", "mUI/L", "0,27 - 4,20"]]), who = (...top) => run([...top, ...rows]).patient;
+  assert.equal(who([40, 60, "Paziente:"], [200, 60, "MARIO PROVA"]), "MARIO PROVA"); assert.equal(who([40, 60, "Cognome: PROVA"], [40, 76, "Nome: MARIO"]), "PROVA MARIO"); assert.equal(who([40, 60, "Paziente"], [40, 73, "MARIO PROVA"]), "MARIO PROVA");
+  assert.equal(who([40, 60, "Patient name: Mario Prova"]), "Mario Prova"); assert.equal(who([40, 60, "Patient ID: 12345"]), ""); assert.equal(who([40, 60, "Paziente: MARIO PROVA nato il 01/01/1970"]), "MARIO PROVA");
+});

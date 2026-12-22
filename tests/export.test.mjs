@@ -75,6 +75,10 @@ test("without a connection, or once locked or cancelled, there is no export at a
   let n = 0; await assert.rejects(exportAll(k, { alive: () => ++n < 3 }), { name: "StopError" });
   await assert.rejects(exportAll(k, { onProgress: () => { k.lock(); } }), (e) => e.name === "StopError" || e.code === "locked");
 });
+test("a long name with an emoji where it is cut doesn't stop the export", async (t) => {
+  const { k } = await filled(), x = await k.attach({ name: `${"a".repeat(99)}😀 fine.pdf`, bytes: samplePdf("four") }); await k.save((r) => { addWaiting(r, [x], { id: "w9" }); });
+  const out = await exportAll(k, {}); assert.equal(out.files, 5); await unpack(t, out.parts);
+});
 test("the password is asked again: a wrong one is refused", async () => {
   const { k } = await filled(); await assert.rejects(k.confirmPassword("wrong-password-here-9"), { code: "auth" }); await k.confirmPassword(PW);
 });

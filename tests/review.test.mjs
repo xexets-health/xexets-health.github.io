@@ -59,6 +59,21 @@ test("review", { skip: !bin && "no Chromium test browser found", concurrency: tr
       const r = await run(tt, "const f=[...demo.drive.files.keys()].filter(x=>x.startsWith('files/')); demo.drive.files.get(f[0]).bytes[70]^=1; b('Settings').click(); await slow(()=>h()==='Settings'); go('Export everything'); fill('Current password','demo-lantern-orbit-kiosk'); send(); await slow(()=>/not complete/.test(text())); const named=/Referto novembre|Paper copy/.test(text()); await demo.keeper.lock(); await w(100); return [named, /Save/.test(text())]");
       assert.deepEqual(r, [true, false]);
     }),
+    t.test("locking while a document is being saved: it isn't called lost when it is there", async (tt) => {
+      const r = await run(tt, "let free; demo.drive.fault=(op,path)=>{ if(op==='write'&&path.startsWith('files/')) demo.drive.hold=new Promise(r=>{free=r}); return null; }; add(pdf()); await slow(()=>waitingNow()===1); const lock=demo.keeper.lock(); await w(100); demo.drive.fault=()=>null; demo.drive.hold=null; free(); await lock; await unlock(); await slow(()=>document.querySelector('nav')); return [waitingNow(), /wasn't added/.test(text())]");
+      assert.deepEqual(r, [1, false]);
+    }),
+    t.test("a reader that can't be loaded doesn't mark the document as unreadable", async (tt) => {
+      const r = await run(tt, "const W0=Worker; globalThis.Worker=function(u,o){ if(!/ocr/.test(u)) return new W0(u,o); return {terminate(){},postMessage(){setTimeout(()=>this.onmessage({data:{type:'failed',loading:true}}))}} }; add(await scan()); await slow(()=>/connection/.test(text())); await w(200); return all('waiting').map(x=>x.state)");
+      assert.deepEqual(r, ["unread"]);
+    }),
+    t.test("reading another attachment: rows checked before aren't asked again, and none is overwritten", async (tt) => {
+      const r = await run(tt, "const f=await demo.keeper.attach({name:'Secondo.pdf',bytes:P.makePdf([{texts:[...P.REPORT,[40,440,'12,5']]}])}); const {saveEntry}=await import('/js/entries.js'); const at={file:'other',page:1,x:0,y:0,w:1,h:1}, row=(id,raw)=>({id,name:'Ferritina',raw,unit:'ng/mL',range:'',note:'',origin:'pdf',at}); await demo.keeper.save(r=>{saveEntry(r,{id:'old',kind:'lab',date:'12/11/2026',dateIs:'sample',title:'Vecchio',labels:[],place:'',person:'',text:'',files:[f],results:[row('old-left-0','88'),row('old-left-'+f.id.slice(0,8)+'-0','89'),row('old-'+f.id.slice(0,8)+'-r0','90')]},{})}); go('Timeline'); go('Vecchio'); go('Read the text'); await opened(); const n=ticks().length; go('Add as a row'); await w(50); const ids=demo.keeper.draft().results.map(x=>x.id); return [n, new Set(ids).size===ids.length, rows().filter(x=>/^8[89]$|^90$/.test(x.querySelectorAll('input')[1].value)).length]");
+      assert.deepEqual(r, [11, true, 3]);
+    }),
+    t.test("without a name on the document, that is said", async (tt) => {
+      const r = await run(tt, "add(pdf(P.REPORT.filter(x=>!/Paziente/.test(x[2])))); await opened(); return /whose report/.test(document.querySelector('.notice').innerText)"); assert.equal(r, true);
+    }),
     t.test("another name than on earlier reports is pointed out", async (tt) => {
       const r = await run(tt, "await demo.keeper.save(r=>{r.items.patients={type:'setting',id:'patients',value:['Mario Rossi'],created:'2026-01-01',changed:'2026-01-01'}}); add(pdf()); await opened(); return /someone else/.test(document.querySelector('.notice').innerText)");
       assert.equal(r, true);

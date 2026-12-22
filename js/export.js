@@ -17,7 +17,7 @@ const linked = (name) => name.split("/").map(encodeURIComponent).join("/");
 function namer() {
   const used = new Set();
   return (name) => {
-    const clean = String(name).normalize("NFC").replace(/[\p{Cc}\p{Cf}\\/:*?"<>|]+/gu, " ").replace(/^[\s.]+|[\s.]+$/g, "") || "file", dot = clean.lastIndexOf("."), cut = dot > 0 && clean.length - dot < 7 ? dot : clean.length, base = clean.slice(0, cut).slice(0, 100).trim(), end = clean.slice(cut);
+    const clean = String(name).replace(/\p{Cs}/gu, " ").normalize("NFC").replace(/[\p{Cc}\p{Cf}\\/:*?"<>|]+/gu, " ").replace(/^[\s.]+|[\s.]+$/g, "") || "file", dot = clean.lastIndexOf("."), cut = dot > 0 && clean.length - dot < 7 ? dot : clean.length, base = [...clean.slice(0, cut)].slice(0, 100).join("").trim(), end = clean.slice(cut);
     for (let n = 1; ; n++) { const one = `${base}${n > 1 ? ` (${n})` : ""}${end}`; if (!used.has(one.toLowerCase())) { used.add(one.toLowerCase()); return `originals/${one}`; } }
   };
 }

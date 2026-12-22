@@ -4,11 +4,12 @@ import { matchTest, readUnit, isUnit } from "./catalogue.js";
 import { checkResult } from "./entries.js";
 
 const plain = (s) => String(s).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
-const textOf = (words) => words.map((w) => w.t).join(" "), SURE = 80;
+const textOf = (words) => words.map((w) => w.t).join(" "), SURE = 80, FAR = 0.05;
 const middle = (l) => l.words.length && l.words.reduce((n, w) => n + w.y + w.h / 2, 0) / l.words.length;
 
 // ------------------------------------------------------------------ the page as a table
-const ROLES = [["old", /precedent|previous|prior|storico|\blast\b/], ["range", /riferimento|intervall|\brange\b|reference|normal|limiti/], ["unit", /^(unita\b|u\.? ?m\.?$|units?\b)/], ["result", /^(risultat|esito|results?\b|valor[ei]$|values?$)/], ["mark", /^(flag|segno|asterisco|\*)$/], ["name", /^(esam[ei]\b|analisi|tests?\b|parametr|analit|determinazion|prova\b|investigation|analyte|descrizione|description|component)/]];
+const ROLES = [["old", /\bprec(ed\p{L}*)?\b|previous|\bprior|storic[oi]|\blast\b|\bultim[oaie]\b/u], ["skip", /^(metod[oi]|method|note?|comment[oi]?|codice|code|campione|specimen)\b/], ["range", /riferimento|intervall|\brange\b|reference|normal|limiti/], ["unit", /^(unita\b|u\.? ?m\.?$|units?\b)/], ["result", /^(risultat|esito|results?\b|valor[ei]$|values?$)/], ["mark", /^(flag|segno|asterisco|\*)$/], ["name", /^(esam[ei]\b|analisi|tests?\b|parametr|analit|determinazion|prova\b|investigation|analyte|descrizione|description|component)/]];
+const DAY = /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/;   // a date as a heading: results from another day
 const roleOf = (t) => ROLES.find(([, re]) => re.test(plain(t)))?.[0];
 const MARK = /^(\*+|[↑↓]+|H{1,2}|L{1,2})$/, NOTE = /^(metod[oi]|method|not[ae]\b|campione|sample|commento|comment)/, PAGE_NUMBER = /\b(pagina|page|pag\.?)\s*\d/;
 
@@ -22,15 +23,26 @@ function cellsOf(words, h, page) {
   for (const c of out) c.text = textOf(c.words);
   return out;
 }
-/** The columns named by a heading line, in one or more groups side by side. */
+/** The columns named by a heading line, in one or more groups side by side. A heading the app doesn't know is kept as "other". */
 function columnsOf(cells) {
-  const cols = cells.map((c) => ({ role: roleOf(c.text), x: c.x, right: c.right })).filter((c) => c.role);
-  if (cols.length < 2 || cols.length < cells.length / 2 || !cols.some((c) => c.role === "result")) return null;
+  const cols = cells.map((c) => ({ role: roleOf(c.text) || (DAY.test(c.text) ? "old" : "other"), x: c.x, right: c.right, text: c.text })), known = cells.filter((c) => roleOf(c.text));
+  if (known.length < 2 || known.length < cells.length / 2 || !cols.some((c) => c.role === "result")) return null;
   const groups = [];
   for (const c of cols) if (!groups.length || (c.role === "name" && groups.at(-1).some((x) => x.role === "result"))) groups.push([c]); else groups.at(-1).push(c);
   return groups;
 }
-const nearest = (cell, cols) => cols.reduce((best, c) => { const d = Math.min(Math.abs(c.x - cell.x), Math.abs(c.right - cell.right), Math.abs(c.x + c.right - cell.x - cell.right) / 2); return !best || d < best.d ? { d, c } : best; }, null).c;
+const over = (a, b) => a.x < b.right && b.x < a.right;
+/** Is this line, just above or below the headings, a part of them that names an old result? Then the columns are corrected. */
+function secondLine(groups, cells) {
+  if (!cells.some((c) => roleOf(c.text) === "old") || cells.some((c) => isNumber(c.text) && !DAY.test(c.text))) return false;
+  for (const c of cells) {
+    const col = groups.flat().find((x) => over(x, c)), role = roleOf(c.text);
+    if (col) { if (role === "old") col.role = "old"; col.text += ` ${c.text}`; continue; }
+    const g = groups.findLast((x) => x[0].x <= c.x) || groups[0]; g.push({ role: role || "other", x: c.x, right: c.right, text: c.text }); g.sort((a, b) => a.x - b.x);
+  }
+  return true;
+}
+const nearest = (cell, cols) => cols.reduce((best, c) => { const d = Math.min(Math.abs(c.x - cell.x), Math.abs(c.right - cell.right), Math.abs(c.x + c.right - cell.x - cell.right) / 2); return !best || d < best.d ? { d, c } : best; }, null);
 
 const isNumber = (t) => ["number", "ask"].includes(readValue(t).kind), WORDS = /^(assent|negativ|positiv|present|tracc|trace|normal|nella norma|non rilev|not detected|absent|limpid|clear|giall|yellow|paglierin)/;
 /** Without headings: name, value, unit, range. null if this line can't be a result, "unsure" if it could be read in two ways. */
@@ -53,16 +65,19 @@ function guess(cells, extra) {
 
 // ------------------------------------------------------------------ one row
 const BLOOD = /emocromo|ematolog|haematolog|hematolog|blood|sangue|siero|serum|plasma|chimica|chemistry/;
+const sectionOf = (low) => (/urin/.test(low) ? "urine" : BLOOD.test(low) ? "blood" : ""), HEADING_WORDS = 5;
+/** Is this test done in blood and in urine, under the same name? */
+const shared = (name, extra) => { const g = (matchTest(name, "", extra).options || []).map((t) => t.group === "Urine"); return g.includes(true) && g.includes(false); };
 /** The heading above decides between blood and urine, where the name alone doesn't. */
 function testFor(name, unit, section, extra) {
-  const found = matchTest(name, unit, extra), urine = /urin/.test(section);
-  if (!urine && !BLOOD.test(section)) return found.test || null;
+  const found = matchTest(name, unit, extra), urine = section === "urine";
+  if (!section) return found.test || null;
   const any = matchTest(name, "", extra), fit = (any.options || [any.test]).filter((t) => t && (t.id.startsWith("test:") || (t.group === "Urine") === urine)), byUnit = fit.filter((t) => !t.units || readUnit(unit) in t.units);
-  return fit.length === 1 ? fit[0] : byUnit.length === 1 ? byUnit[0] : null;
+  return byUnit.length === 1 ? byUnit[0] : fit.length === 1 && !(isUnit(unit) && fit[0].units) ? fit[0] : null;
 }
 const decimals = (s) => (String(s).match(/\d+(?:[.,]\d+)?/g) || []).map((n) => (n.match(/[.,](\d+)/)?.[1] || "").length);
-function judge(row, words, sure, extra) {
-  const why = [], value = readValue(row.raw), known = { items: Object.fromEntries((extra.tests || []).map((t) => [t.id, { ...t, type: "test" }])) };
+function judge(row, words, sure, extra, doubt) {
+  const why = [...doubt], value = readValue(row.raw), known = { items: Object.fromEntries((extra.tests || []).map((t) => [t.id, { ...t, type: "test" }])) };
   if (!row.test) why.push("Choose which test this is.");
   if (!row.test && row.unit && !isUnit(row.unit)) why.push(`The app doesn't know the unit “${row.unit}”.`);
   if (value.kind === "ask") why.push(`“${row.raw}” can be read two ways.`);
@@ -79,44 +94,55 @@ function judge(row, words, sure, extra) {
   return why;
 }
 /** Where words are on their page. parts: each column's stretch, so a picture of the row can leave out the space between. */
-function around(words, page, size) {
+function around(words, page, size, cols) {
   const x = Math.min(...words.map((w) => w.x)), y = Math.min(...words.map((w) => w.y));
   const parts = [], gap = (0.75 * Math.max(...words.map((w) => w.h)) * size.h) / size.w;
   for (const w of [...words].sort((a, b) => a.x - b.x)) { const last = parts.at(-1), end = w.x + w.w; if (last && w.x - last.x - last.w < gap) last.w = Math.max(last.w, end - last.x); else parts.push({ x: w.x, w: w.w }); }
+  if (cols) for (const q of parts) { const n = nearest({ x: q.x, right: q.x + q.w }, cols); if (n.d < FAR || over(n.c, { x: q.x, right: q.x + q.w })) q.head = n.c.text; }
   return { page, x, y, w: Math.max(...words.map((w) => w.x + w.w)) - x, h: Math.max(...words.map((w) => w.y + w.h)) - y, parts };
 }
 
 // ------------------------------------------------------------------ the results
 function results(reading, extra) {
   const rows = [], left = [];
-  let columns = null, section = "", inTable = false;
+  const urine = reading.pages.some((q) => q.lines.some((l) => /urin/.test(plain(textOf(l)))));
+  let columns = null, section = { kind: "", firm: false }, inTable = false;   // firm: a heading on this page says so
   reading.pages.forEach((page, index) => {
     const heights = page.lines.flat().map((w) => w.h).sort((a, b) => a - b), h = heights[Math.floor(heights.length / 2)] || 0.012;
     const lines = page.lines.map((words) => ({ words, cells: cellsOf(words, h, page) })), first = lines.findIndex((l) => columnsOf(l.cells));
-    let last = null, lone = null;   // the row just above, and a name still without a value
+    section = { ...section, firm: false };
+    let last = null, lone = null, headed = null;   // the row just above, and a name still without a value
     lines.forEach((l, i) => {
       const heading = columnsOf(l.cells);
-      if (heading) { columns = heading; inTable = true; last = lone = null; return; }
+      if (heading) { columns = heading; inTable = true; last = lone = null; headed = middle(l); if (i && headed - middle(lines[i - 1]) < 1.9 * h) secondLine(columns, lines[i - 1].cells); return; }
       const text = textOf(l.words), p = plain(text), y = middle(l), close = (o) => o && y - o.y < 1.9 * h;
-      if (first > i) { if (/urin/.test(p) && !/\d/.test(p)) section = p; return; }   // the top of a page, before its table
+      if (headed !== null && y - headed < 1.9 * h && secondLine(columns, l.cells)) { headed = null; return; }
+      headed = null;
+      if (first > i) {   // above a page's first headings: its top, or rows that go on from before
+        const [n, ...rest] = l.cells, found = matchTest(n.text, "", extra), row = rest.length && /\p{L}{2}/u.test(n.text) && !/:$/.test(n.text) && (found.test || found.options || (rest.some((c) => isNumber(c.text)) && (columns || rest.some((c) => isUnit(c.text) || readRange(c.text)))));
+        if (!row) { const kind = !/\d/.test(p) && l.words.length <= HEADING_WORDS ? sectionOf(p) : "", near = middle(lines[first]) - y < 3 * h; if (kind && (near || kind === "urine")) section = { kind, firm: near }; return; }
+      }
       if (PAGE_NUMBER.test(p)) return;
       const groups = columns ? columns.map((cols, g) => ({ cols, cells: l.cells.filter((c) => (g === 0 || c.x >= cols[0].x - 0.02) && (g === columns.length - 1 || c.x < columns[g + 1][0].x - 0.02)) })) : [{ cells: l.cells }];
       for (const { cols, cells } of groups) {
         if (!cells.length) continue;
-        const words = cells.flatMap((c) => c.words), all = textOf(words), low = plain(all), missed = () => { if (/\d/.test(all)) left.push({ text: all, at: around(words, index + 1, page) }); };
-        let parts;
+        const words = cells.flatMap((c) => c.words), all = textOf(words), low = plain(all), missed = () => { if (/\d/.test(all)) left.push({ text: all, at: around(words, index + 1, page, cols) }); };
+        let parts; const doubt = [];
         if (cols) {
           parts = {};
-          for (const c of cells) { let role = nearest(c, cols).role; if (MARK.test(c.text) && parts.result && !parts.range) role = "result"; (parts[role] ??= []).push(c); }
+          for (const c of cells) { const near = nearest(c, cols); let role = near.c.role; if (role !== "name" && near.d > FAR && !over(near.c, c)) { doubt.push(`“${c.text}” isn't below any heading.`); if (role === "result") role = "other"; } if (MARK.test(c.text) && parts.result && !parts.range) role = "result"; (parts[role] ??= []).push(c); }
           if (parts.mark && parts.result) parts.result.push(...parts.mark);
+          const unknown = cols.find((c) => c.role === "other"), numbers = (parts.result || []).filter((c) => isNumber(c.text));
+          if (unknown) doubt.push(`The table has a column the app doesn't know: “${unknown.text}”.`);
+          if (numbers.length > 1) { doubt.push(`There's another number beside this one: “${numbers[1].text}”. Check which is the new result.`); parts.result = parts.result.slice(0, parts.result.indexOf(numbers[1])); }
         } else parts = guess(cells, extra);
         if (parts === "unsure") { missed(); inTable = true; continue; }
         if (!parts) { if (cells.length === 1) parts = { name: cells }; else { if (inTable) missed(); continue; } }
         const say = (role) => (parts[role] || []).map((c) => c.text).join(" ");
         let name = say("name"); const raw = say("result"), unit = say("unit"), range = say("range");
-        if (raw && !name && close(lone) && lone.group === cols) { name = lone.name; words.push(...lone.words); }
+        if (raw && !name && close(lone) && lone.group === cols) { name = lone.name; words.push(...lone.words); section = lone.before; }
         if (raw && /\p{L}/u.test(name)) {
-          last = { row: { name, raw, unit, range }, words: words.filter((w) => !(parts.old || []).some((c) => c.words.includes(w))), y, section, page: index + 1, group: cols }; lone = null; inTable = true;
+          last = { row: { name, raw, unit, range }, words: words.filter((w) => !(parts.old || []).some((c) => c.words.includes(w))), y, section, doubt, page: index + 1, group: cols }; lone = null; inTable = true;
           rows.push(last); continue;
         }
         const above = close(last) && last.group === cols ? last : null;
@@ -126,8 +152,8 @@ function results(reading, extra) {
           if (NOTE.test(low)) continue;
           const joined = above && `${above.row.name} ${name}`;
           if (joined && (/^[(\p{Ll}]/u.test(name) || (!matchTest(above.row.name, "", extra).test && matchTest(joined, "", extra).test))) { above.row.name = joined; above.words.push(...words); above.y = y; continue; }
-          lone = { name, words, y, group: cols };
-          if (/\d/.test(name) && inTable) missed(); else if (!/\d/.test(name)) section = low;
+          lone = { name, words, y, group: cols, before: section };
+          if (/\d/.test(name) && inTable) missed(); else if (!/\d/.test(name)) { if (words.length <= HEADING_WORDS) { const kind = sectionOf(low); section = { kind, firm: !!kind }; } else if (/urin/.test(low)) section = { ...section, firm: section.kind === "blood" }; }
           continue;
         }
         if (!raw && !name && range && above) { above.row.range = above.row.range ? `${above.row.range}; ${range}` : range; above.words.push(...words); above.y = y; continue; }
@@ -135,28 +161,37 @@ function results(reading, extra) {
       }
     });
   });
-  return { left, rows: rows.map(({ row, words, section: s, page }) => {
-    const test = testFor(row.name, row.unit, s, extra)?.id || null, why = judge({ ...row, test }, words, reading.sure, extra);
-    return { ...row, test, clear: !why.length, why, at: around(words, page, reading.pages[page - 1]) };
+  return { left, rows: rows.map(({ row, words, section: s, doubt, page, group }) => {
+    const test = testFor(row.name, row.unit, s.kind, extra)?.id || null, unsure = urine && !s.firm && shared(row.name, extra) ? ["This test is done in blood and in urine. Check which one this is."] : [], why = judge({ ...row, test }, words, reading.sure, extra, [...doubt, ...unsure]);
+    return { ...row, test, clear: !why.length, why, at: around(words, page, reading.pages[page - 1], group) };
   }) };
 }
 
 // ------------------------------------------------------------------ dates, place, patient, kind
 const DATE = /\b\d{1,2}([/.-])\d{1,2}\1(?:\d{4}|\d{2})\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\s\p{L}{3,9}\.?\s\d{4}\b/gu;
-const LABELS = [["no", /nat[oa]\b|nascita|birth|\bborn\b|\bdob\b|stamp|print|precedent|previous|scaden|expir|richiest|request|prescri|tessera/], ["sample", /preliev|campion|raccolt|collect|sampl|drawn|taken|accettaz|esame|exam|eseguit|visita\b/], ["report", /refert|report|emess|issued|validat/]];
-function dateOf(lines, now) {
-  const found = { sample: new Set(), report: new Set(), plain: new Set() };
-  for (const cells of lines) cells.forEach((c, i) => {
+const LABELS = [["no", /nat[oa]\b|nascita|birth|\bborn\b|\bdob\b|stamp|print|precedent|previous|scaden|expir|richiest|request|prescri|tessera/], ["sample", /preliev|campion|raccolt|collect|sampl|drawn|taken|esame|exam|eseguit|visita\b/], ["report", /refert|report|emess|issued|validat/], ["accept", /accettaz|received|registra/]];
+function dateOf(lines, now, lab) {
+  const found = { sample: new Set(), report: new Set(), accept: new Set(), plain: new Set() }, kindOf = (t) => LABELS.find(([, re]) => re.test(plain(t)))?.[0];
+  lines.forEach((cells, n) => cells.forEach((c, i) => {
     let from = 0;
     for (const m of c.text.matchAll(DATE)) {
-      const before = c.text.slice(from, m.index).trim() || (from === 0 && i > 0 && !cells[i - 1].text.match(DATE) ? cells[i - 1].text : ""), label = plain(before), after = c.text.slice(m.index + m[0].length).trim();
+      const beside = c.text.slice(from, m.index).trim(), after = c.text.slice(m.index + m[0].length).trim(), alone = !beside && from === 0, dated = (x) => x?.text.match(DATE);
+      const left = alone && i > 0 && !dated(cells[i - 1]) ? cells[i - 1].text : "", above = alone ? (lines[n - 1] || []).find((x) => over(x, c) && !dated(x))?.text || "" : "";
       from = m.index + m[0].length;
-      const kind = LABELS.find(([, re]) => re.test(label))?.[0] || ((!label && !after) || /^[\p{L}' ]{2,30},$/u.test(before) ? "plain" : "no");
+      // On a lab report a date that nothing explains may be the printing date.
+      const kind = kindOf(beside) || kindOf(left) || kindOf(above) || (/^[\p{L}' ]{2,30},$/u.test(beside) || (!lab && !beside && !left && !after) ? "plain" : "no");
       try { if (kind !== "no") found[kind].add(readDate(m[0], now)); } catch { /* not a date after all, or in the future */ }
     }
-  });
-  for (const [set, is] of [[found.sample, "sample"], [found.report, "report"], [found.plain, "report"]]) if (set.size) return set.size === 1 ? [[...set][0], is] : ["", ""];   // two different ones: the user decides
+  }));
+  for (const [set, is] of [[found.sample, "sample"], [found.report, "report"], [found.plain, "report"], [found.accept, ""]]) if (set.size) return set.size === 1 ? [[...set][0], is] : ["", ""];   // two different ones: the user decides
   return ["", ""];
+}
+/** The name printed on the document, or "". */
+function patientOf(lines) {
+  const clean = (t) => { const x = (t || "").split(/\s(?:nat[oa]|born|dob|data|date|sesso|sex|et[aà]|age|c\.?f|cod)\b/i)[0].replace(/^[:\s]+|[\s,;]+$/g, ""); return /^[\p{L}][\p{L}'’. -]{1,60}$/u.test(x) && x.split(/\s+/).length <= 6 && !/^(id|name|nome|cognome|sesso|codice|data)\b/i.test(x) ? x : ""; };
+  const after = (re) => { for (const [n, cells] of lines.entries()) for (const [i, c] of cells.entries()) { const m = c.text.match(re); if (!m) continue; const name = m[1].trim() ? clean(m[1]) : clean(cells[i + 1]?.text) || clean((lines[n + 1] || []).find((x) => over(x, c))?.text); if (name) return name; } return ""; };
+  const whole = after(/^(?:paziente|patient(?:'s)?(?: name)?|assistit[oa]|cognome e nome|nome e cognome|name|sig\.?(?:ra)?)(?=[\s:]|$)\s*:?(.*)$/i), last = after(/^(?:cognome|surname|last name)(?=[\s:]|$)\s*:?(.*)$/i), first = after(/^(?:nome|first name)(?=[\s:]|$)\s*:?(.*)$/i);
+  return whole || (last && first ? `${last} ${first}` : "");
 }
 const PLACE = /laborator|clinic|ospedal|hospital|\bcentro\b|\bcentre\b|studio|casa di cura|irccs|poliambulator|medical/;
 const KINDS = [["letter", /^(dear|gentile|egregi)|cordiali saluti|distinti saluti|yours (sincerely|faithfully)|kind regards/m], ["scan", /risonanza|\brmn?\b|\btac\b|\btc\b|radiografi|ecografi|\brx\b|\bmri\b|x-?ray|ultrasound|\bct scan|mammogra|densitometr/], ["vaccination", /vaccin/], ["visit", /\bvisita\b|\bvisit\b|anamnesi|outpatient/]];
@@ -165,7 +200,6 @@ const KINDS = [["letter", /^(dear|gentile|egregi)|cordiali saluti|distinti salut
 export function suggest(reading, extra, now = new Date()) {
   const pages = reading.pages.map((page) => { const hs = page.lines.flat().map((w) => w.h).sort((a, b) => a - b), h = hs[Math.floor(hs.length / 2)] || 0.012; return page.lines.map((l) => cellsOf(l, h, page)); });
   const lines = pages.flat(), text = pages.map((p) => p.map((cells) => cells.map((c) => c.text).join("  ")).join("\n")).join("\n\n"), { rows, left } = results(reading, extra);
-  const kind = rows.length || left.length ? "lab" : KINDS.find(([, re]) => re.test(plain(text)))?.[0] || "note", [date, is] = dateOf(lines, now);
-  const patient = lines.flat().map((c) => c.text.match(/^(?:paziente|patient|cognome e nome|nome e cognome|name|sig\.?(?:ra)?)\s*:?\s+(.+)$/i)?.[1]).find(Boolean)?.split(/\s(?:nat[oa]|born|dob|data|date|sesso|sex|c\.?f|cod)\b/i)[0].trim() || "";
-  return { kind, date, dateIs: kind === "lab" ? is : "", place: (pages[0] || []).slice(0, 6).flat().find((c) => PLACE.test(plain(c.text)))?.text || "", patient, title: "", rows, left, text };
+  const kind = rows.length || left.length ? "lab" : KINDS.find(([, re]) => re.test(plain(text)))?.[0] || "note", [date, is] = dateOf(lines, now, !!(rows.length || left.length)), patient = patientOf(lines);
+  return { kind, date, dateIs: kind === "lab" ? is : "", place: (pages[0] || []).slice(0, 6).flat().find((c) => PLACE.test(plain(c.text)))?.text || "", patient, title: "", rows, left, text, texts: pages.map((p) => p.map((cells) => cells.map((c) => c.text).join("  ")).join("\n")) };
 }

@@ -4,7 +4,8 @@
 import { openPages } from "./pages.js";
 
 const LONG = 3300, MAX_PAGES = 30, FEW_WORDS = 20;
-export class ReadError extends Error { constructor(text) { super(text); this.name = "ReadError"; } }
+/** passing: nothing is wrong with the document; trying again may work. */
+export class ReadError extends Error { constructor(text, passing = false) { super(text); this.name = "ReadError"; this.passing = passing; } }
 /** Nobody is waiting for the result any more. */
 export class StopError extends Error { constructor() { super("Stopped."); this.name = "StopError"; } }
 
@@ -26,19 +27,25 @@ export function toLines(words) {
 }
 
 const times = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
-/** Is this page a picture? Then its text, if any, was guessed by a scanner. */
-async function isPicture(lib, page, area) {
+const PICTURE = 0.15, SOME = 0.03;
+/** How much of the page is pictures, 0 to 1. Hidden text means a scanner guessed it, so the whole page counts as one. */
+async function pictures(lib, page, area) {
   const { fnArray, argsArray } = await page.getOperatorList(), { OPS } = lib, stack = [];
+  const size = (x) => Math.abs(x[0] * x[3] - x[1] * x[2]);
   let m = [1, 0, 0, 1, 0, 0], covered = 0;
   for (let i = 0; i < fnArray.length; i++) {
     const f = fnArray[i], a = argsArray[i];
     if (f === OPS.save || f === OPS.paintFormXObjectBegin) { stack.push(m); if (f !== OPS.save && a?.[0]) m = times(m, a[0]); }
     else if (f === OPS.restore || f === OPS.paintFormXObjectEnd) m = stack.pop() || m;
     else if (f === OPS.transform) m = times(m, a);
-    else if (f === OPS.setTextRenderingMode && a[0] === 3) return true;   // hidden text
-    else if ([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject, OPS.paintImageXObjectRepeat].includes(f)) covered += Math.abs(m[0] * m[3] - m[1] * m[2]);
+    else if (f === OPS.setTextRenderingMode && a[0] === 3) return 1;   // hidden text
+    else if ([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject].includes(f)) covered += size(m);
+    // Many small pictures are drawn in one go, each with its own place.
+    else if (f === OPS.paintImageXObjectRepeat) covered += size(m) * Math.abs(a[1] * a[2]) * (a[3].length / 2);
+    else if (f === OPS.paintImageMaskXObjectRepeat) covered += size(m) * Math.abs(a[1] * a[4] - a[2] * a[3]) * (a[5].length / 2);
+    else if (f === OPS.paintInlineImageXObjectGroup || f === OPS.paintImageMaskXObjectGroup) for (const x of f === OPS.paintInlineImageXObjectGroup ? a[1] : a[0]) covered += size(m) * size(x.transform);
   }
-  return covered > area / 2;
+  return covered / area;
 }
 /** The words of a page with real text, or null when it has to be read as a picture. */
 async function realText(lib, page) {
@@ -53,8 +60,9 @@ async function realText(lib, page) {
     const place = (from, to) => { const p = [[from, -0.2], [to, -0.2], [from, 0.8], [to, 0.8]].map(([d, up]) => view.convertToViewportPoint(e + (a / along) * d - (b / along) * up * size, f + (b / along) * d + (a / along) * up * size)), xs = p.map((q) => q[0]), ys = p.map((q) => q[1]), x = Math.min(...xs), y = Math.min(...ys); return { x: x / view.width, y: y / view.height, w: (Math.max(...xs) - x) / view.width, h: (Math.max(...ys) - y) / view.height }; };
     for (const m of str.matchAll(/\S+/g)) words.push({ t: m[0].replaceAll("\u03bc", "\u00b5"), ...place((m.index / str.length) * width, ((m.index + m[0].length) / str.length) * width), c: 100 });
   }
-  if (words.length < FEW_WORDS || await isPicture(lib, page, view.width * view.height)) return null;
-  return { w: Math.round(view.width), h: Math.round(view.height), turn, lines: toLines(words) };
+  const part = words.length < FEW_WORDS ? 1 : await pictures(lib, page, view.width * view.height);
+  if (part > PICTURE) return null;
+  return { ...(part > SOME && { picture: true }), w: Math.round(view.width), h: Math.round(view.height), turn, lines: toLines(words) };
 }
 
 /** One worker for a whole document; it holds the page being read, so it always ends with it. */
@@ -66,12 +74,13 @@ function reader(alive) {
   return { stop, read: (canvas, onProgress) => new Promise((ok, no) => {
     const { width: w, height: h } = canvas, px = canvas.getContext("2d").getImageData(0, 0, w, h).data, grey = new Uint8Array(w * h);
     for (let i = 0, j = 0; i < grey.length; i++, j += 4) grey[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
+    if (!alive()) { grey.fill(0); return no(new StopError()); }
     waiting = { ok, no };
     if (!worker) {
       worker = new Worker(new URL("./ocr-worker.js", import.meta.url));
-      worker.onerror = () => settle("no", new ReadError("The text reader couldn't start. Check the connection and try again."));
+      worker.onerror = () => settle("no", new ReadError("The text reader couldn't start. Check the connection and try again.", true));
     }
-    worker.onmessage = ({ data }) => { if (data.type === "progress") onProgress(data.at); else if (data.type === "words") settle("ok", data.words); else settle("no", new ReadError("This page couldn't be read.")); };
+    worker.onmessage = ({ data }) => { if (data.type === "progress") onProgress(data.at); else if (data.type === "words") settle("ok", data.words); else { const loading = data.loading; worker?.terminate(); worker = null; settle("no", new ReadError(loading ? "The text reader couldn't be loaded. Check the connection and try again." : "This page couldn't be read this time. Try again, or fill it in yourself.", true)); }; };
     worker.postMessage({ type: "read", w, h, grey: grey.buffer }, [grey.buffer]);
   }) };
 }
@@ -81,7 +90,7 @@ const sureOf = (words) => words.reduce((n, x) => n + (x.t.length > 1 && x.c > 60
 export async function readFile(bytes, { kind, onProgress = () => {}, alive = () => true }) {
   let book, ocr = null, best = 0;
   const progress = (x) => { if (x > best) { best = Math.min(1, x); onProgress(best); } }, need = () => { if (!alive()) throw new StopError(); };
-  try { book = await openPages(bytes, kind); } catch (e) { throw new ReadError(e.message); }
+  try { book = await openPages(bytes, kind); } catch (e) { throw new ReadError(e.message, /HEIC/.test(e.message)); }
   try {
     if (book.count > MAX_PAGES) throw new ReadError(`This document has ${book.count} pages. The app reads up to ${MAX_PAGES}.`);
     const pages = []; let sure = true;
@@ -109,6 +118,6 @@ export async function readFile(bytes, { kind, onProgress = () => {}, alive = () 
     return { v: 1, reader: sure ? "pdf" : "tesseract", sure, pages };
   } catch (e) {
     if (e instanceof ReadError || e instanceof StopError) throw e;
-    throw alive() ? new ReadError("This document couldn't be read.") : new StopError();
+    throw alive() ? new ReadError("This document couldn't be read this time. Try again, or fill it in yourself.", true) : new StopError();
   } finally { ocr?.stop(); await book.close(); }
 }

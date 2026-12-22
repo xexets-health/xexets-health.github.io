@@ -92,7 +92,7 @@ export const removeLabel = (r, label) => relabel(r, label, []);
 function put(r, item, fields, seen) {
   const was = r.items[item.id], now = was && !was.deleted ? asEntry(was) : null, next = pick(item, fields);
   if (now && was.type === item.type && same(pick(now, fields), next)) return was;
-  if (now && now.changed !== seen[item.id]) return putItem(r, { type: item.type, ...next, conflictOf: item.id });
+  if (now && was.type !== "waiting" && now.changed !== seen[item.id]) return putItem(r, { type: item.type, ...next, conflictOf: item.id });
   return putItem(r, { ...(now ? { created: now.created, ...pick(now, ["conflictOf"]) } : {}), type: item.type, id: item.id, ...next });
 }
 function removeAll(r, list, seen) {
@@ -125,13 +125,15 @@ function readRow(x, extra) {
   if (v.kind === "ask") throw new Error(`${name}: is “${raw}” ${v.options.join(" or ")}?`);
   const found = matchTest(name, x.unit, extra).test, id = x.own ? null : x.test && testById(x.test, extra) ? x.test : found?.id;
   if (!id && !x.own) throw new Error(`${name}: choose which test this is.`);
-  return { ...pick(x, ["id", "decimal", "at"]), name, raw, unit: tidy(x.unit), range: tidy(x.range), note: tidy(x.note), origin: x.origin || "typed", test: id, own: !id, learn: !!id && found?.id !== id };
+  const { parts, ...at } = x.at || {};   // the columns are only for the picture
+  return { ...pick(x, ["id", "decimal"]), ...(x.at && { at }), name, raw, unit: tidy(x.unit), range: tidy(x.range), note: tidy(x.note), origin: x.origin || "typed", test: id, own: !id, learn: !!id && found?.id !== id };
 }
 
 /** draft: the form's fields, with results as rows. Nothing is changed unless everything is valid. */
 export function saveEntry(r, draft, seen = {}, { now = new Date() } = {}) {
   if (!KINDS[draft.kind]) throw new Error("Choose what kind of record this is.");
   const was = r.items[draft.id], undated = !tidy(draft.date), date = undated ? localDay(was && !was.deleted ? was.created : now) : readDate(draft.date, now), extra = extras(r), rows = ("results" in draft ? draft.results : []).filter((x) => !blank(x)).map((x) => readRow(x, extra));
+  if (new Set(rows.map((x) => x.id)).size < rows.length) throw new Error("The app took two results for the same row. Remove the last one you added and type it again.");
   const entry = { type: "entry", id: draft.id, kind: draft.kind, date, dateIs: undated ? "added" : draft.dateIs === "added" ? "" : draft.dateIs || "", labels: cleanLabels(draft.labels || [], labels(r).map((l) => l.label)), place: tidy(draft.place), person: tidy(draft.person), text: String(draft.text ?? "").trim(), files: draft.files || [] };
   entry.title = tidy(draft.title).replace(/\n/g, " ") || titleOf(entry);
   const kept = new Set(rows.map((x) => x.id)), gone = resultsOf(r, draft.id).filter((x) => x.id in seen && !kept.has(x.id) && x.changed === seen[x.id]);

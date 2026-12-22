@@ -14,7 +14,7 @@ export function exportScreen(settings, userName) {
       await app.keeper.confirmPassword(now.value).catch((e) => { throw e.code === "auth" ? new Error("That password isn't right.") : e; });
       now.input.value = ""; bar.hidden = false;
       let out;
-      try { out = await exportAll(app.keeper, { alive: () => turn === guard.turn && shown === guard.shown, onProgress: (x) => { bar.value = x; app.keeper.session.activity(); } }); }
+      try { out = await exportAll(app.keeper, { limit: app.device === "iPhone" || app.device === "iPad" ? 100e6 : 400e6, alive: () => turn === guard.turn && shown === guard.shown, onProgress: (x) => { bar.value = x; app.keeper.session.activity(); } }); }
       catch (e) { if (e.name === "StopError") return; throw e; } finally { bar.hidden = true; }
       return () => ready(out, settings);
     }, userName(), now.node, bar), back("Cancel", settings)], "settings");

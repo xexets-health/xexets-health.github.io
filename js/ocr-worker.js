@@ -16,8 +16,9 @@ async function start() {
 }
 
 self.onmessage = async ({ data }) => {
+  let loading = true;
   try {
-    const { core, api } = await (ready ??= start());
+    const { core, api } = await (ready ??= start()); loading = false;
     if (data.type === "start") return postMessage({ type: "ready", ...(data.check && { network: ["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "importScripts"].filter((n) => self[n]) }) });
     const { w, h, grey } = data, head = new TextEncoder().encode(`P5\n${w} ${h}\n255\n`), file = new Uint8Array(head.length + grey.byteLength);
     file.set(head); file.set(new Uint8Array(grey), head.length);
@@ -31,5 +32,5 @@ self.onmessage = async ({ data }) => {
     }
     api.Clear(); core.FS.unlink("/input");
     postMessage({ type: "words", words });
-  } catch { postMessage({ type: "failed" }); }   // the reason could quote the document
+  } catch { postMessage({ type: "failed", loading }); }   // the reason could quote the document
 };

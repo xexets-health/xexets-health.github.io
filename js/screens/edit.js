@@ -28,6 +28,10 @@ sections.add = { label: "Add", pane: () => ({ title: "What are you adding?", bod
   el("ul", { class: "rows" }, Object.entries(HEALTH).map(([type, name]) => el("li", {}, el("button", { type: "button", onclick: () => editHealth({ form: "health", type, id: newId(), seen: {} }) }, el("span", { class: "title" }, name)))))] }) };
 
 // ------------------------------------------------------------------ pieces
+/** An ID for a new row that no result has yet, here or in the records. */
+export function unused(id, d) { while (records().items[id] || d.results.some((x) => x.id === id)) id += "x"; return id; }
+/** Does this row come from the document being checked now? Rows saved before were checked then. */
+const toCheck = (d, x) => !!d.review && !!x.at && !(x.id in d.seen) && !isBlank(x);
 const bind = (d, key, label, props = {}) => { const f = field(label, { autocomplete: "off", autocapitalize: "sentences", ...props, oninput: () => { d[key] = f.value; touch(); props.oninput?.(); } }); f.input.value = d[key] ?? ""; return f; };
 const datalist = (id, values) => el("datalist", { id }, [...new Set(values)].map((v) => el("option", { value: v })));
 
@@ -104,7 +108,7 @@ function resultsField(d) {
     const name = input("name", "Test", { list: "test-names", autocapitalize: "sentences" }), value = input("raw", "Value", { inputmode: "decimal" }), unit = input("unit", "Unit"), range = input("range", "Range"), note = input("note", "Note");
     note.node.hidden = !x.note;
     // From a document: its picture, why it needs a look, and the user's tick.
-    const tick = d.review && x.at && el("button", { type: "button", class: "second tick", onclick: () => { x.checked = !x.checked; mark(); touch(); } });
+    const tick = toCheck(d, x) && el("button", { type: "button", class: "second tick", onclick: () => { x.checked = !x.checked; mark(); touch(); } });
     const mark = () => { if (tick) { tick.setAttribute("aria-pressed", String(!!x.checked)); tick.textContent = x.checked ? "✓ Checked" : "Matches the original"; } progress(); };
     // The number keyboard has no letters or "<".
     const letters = el("button", { type: "button", class: "show touch-only", "aria-label": "Use letters for this value", onclick: () => { const on = value.input.inputMode === "decimal"; value.input.inputMode = on ? "text" : "decimal"; letters.textContent = on ? "123" : "abc"; value.input.focus(); } }, "abc");
@@ -156,7 +160,7 @@ function resultsField(d) {
     const warningsFor = (x, t) => { let date = ""; try { date = d.date.trim() ? readDate(d.date, new Date()) : localDay(records().items[d.id]?.created || new Date()); } catch { /* said when saving */ } return checkResult(records(), { ...x, test: t?.id || `test:${plainName(x.name)}`, entry: d.id, date }); };
     const extraNote = el("button", { type: "button", class: "plain", onclick: () => { note.node.hidden = false; extraNote.hidden = true; note.input.focus(); } }, "Add a note");
     extraNote.hidden = !!x.note;
-    const live = test() ? warningsFor(x, test()).map((w) => w.text) : [], said = d.review && x.at ? (x.why || []).filter((w) => !live.includes(w) && !/^(Choose which|“.*two ways|The app doesn't know)/.test(w)) : [];
+    const live = test() ? warningsFor(x, test()).map((w) => w.text) : [], said = tick ? (x.why || []).filter((w) => !live.includes(w) && !/^(Choose which|“.*two ways|The app doesn't know)/.test(w)) : [];
     const node = el("fieldset", { class: "result" }, el("legend", { class: "unseen" }), tick && el("div", { class: "strip", "data-row": x.id }), el("div", { class: "cells" }, name.node, value.node, unit.node, range.node), note.node, status, said.length > 0 && el("div", { class: "warn why" }, said.map((w) => p(w))), tick,
       el("div", { class: "row-ends" }, extraNote, el("button", { type: "button", class: "plain", onclick: () => { const i = d.results.indexOf(x); d.results.splice(i, 1); node.remove(); if (!d.results.length || !isBlank(d.results.at(-1))) { d.results.push(emptyRow()); box.append(row(d.results.at(-1))); } numbers(); progress(); touch(); (box.children[Math.min(i, box.children.length - 1)].querySelector("input")).focus(); } }, "Remove", el("span", { class: "unseen" }))));
     node.recheck = () => check(true); node.number = () => { node.querySelector("legend").textContent = `Result ${n()}`; node.querySelector(".row-ends > :last-child .unseen").textContent = ` result ${n()}`; };
@@ -169,13 +173,13 @@ function resultsField(d) {
   /** How many rows are still to be checked; real text lets the clear ones be approved together. */
   function progress() {
     if (!d.review || !box.children.length) return;
-    const nodes = [...box.children].filter((c) => c.sureOf), todo = d.results.filter((x) => x.at && !x.checked && !isBlank(x)).length, easy = d.review.sure ? nodes.filter((c) => c.sureOf()) : [];
-    bulk.replaceChildren(p(todo ? `${todo} of ${d.results.filter((x) => x.at && !isBlank(x)).length} still to compare with the original.` : "Every row is checked."), easy.length > 0 && el("button", { type: "button", class: "second", onclick: () => { for (const c of easy) { c.row.checked = true; c.mark(); } touch(); } }, `Approve ${easy.length} clear ${easy.length === 1 ? "row" : "rows"}`) || "");
+    const nodes = [...box.children].filter((c) => c.sureOf), todo = d.results.filter((x) => toCheck(d, x) && !x.checked).length, easy = d.review.sure ? nodes.filter((c) => c.sureOf()) : [];
+    bulk.replaceChildren(p(todo ? `${todo} of ${d.results.filter((x) => toCheck(d, x)).length} still to compare with the original.` : "Every row is checked."), easy.length > 0 && el("button", { type: "button", class: "second", onclick: () => { for (const c of easy) { c.row.checked = true; c.mark(); } touch(); } }, `Approve ${easy.length} clear ${easy.length === 1 ? "row" : "rows"}`) || "");
   }
   const left = el("div", {});
   function drawLeft() {
     left.replaceChildren(...(d.review?.left.length ? [el("h2", {}, "Not understood"), ...d.review.left.map((l) => el("div", { class: "result" }, el("div", { class: "strip", "data-row": l.id }), p(l.text), el("div", { class: "row-ends" }, el("button", { type: "button", class: "plain", onclick: () => {
-      const x = { ...emptyRow(), id: `${d.id}-${l.id}`, raw: l.text, at: l.at, origin: d.review.sure ? "pdf" : "tesseract" }, picture = left.querySelector(`[data-row="${l.id}"]`).firstChild;
+      const x = { ...emptyRow(), id: unused(`${d.id}-${l.id}`, d), raw: l.text, at: l.at, origin: d.review.sure ? "pdf" : "tesseract" }, picture = left.querySelector(`[data-row="${l.id}"]`).firstChild;
       d.review.left = d.review.left.filter((y) => y !== l); d.results.splice(-1, 0, x); box.insertBefore(row(x), box.lastChild); if (picture) box.querySelector(`[data-row="${x.id}"]`).append(picture); numbers(); drawLeft(); progress(); touch(); box.children[d.results.indexOf(x)].querySelector("input").focus();
     } }, "Add as a row"), el("button", { type: "button", class: "plain", onclick: () => { d.review.left = d.review.left.filter((y) => y !== l); drawLeft(); touch(); } }, "Not a result"))))] : []));
   }
@@ -245,7 +249,7 @@ export function editEntry(d, message) {
   f = moveOnReturn(form("Save", async () => {
     tags.commit(); results?.recheck?.();
     if (files.sending.size) throw new Error("A file is still being sent. Wait until it's done.");
-    const unchecked = d.review ? d.results.filter((x) => x.at && !x.checked && !isBlank(x)) : [];
+    const unchecked = d.results.filter((x) => toCheck(d, x) && !x.checked);
     if (unchecked.length) { f.querySelector(`.strip[data-row="${unchecked[0].id}"]`)?.scrollIntoView({ block: "center" }); throw new Error(`Check every row against the original first. ${unchecked.length} to go.`); }
     if (kind === "note" && !d.text.trim() && !d.title.trim() && !d.files.length) throw new Error("Write something first.");
     if (kind === "vaccination" && !d.title.trim()) throw new Error("Which vaccine was it?");
@@ -271,12 +275,13 @@ const samePerson = (a, b) => plainWords(a) === plainWords(b), plainWords = (s) =
 function reviewNotice(d) {
   const v = d.review, before = records().items.patients?.value || [];
   return el("div", { class: "notice" }, p(v.sure ? "Read from the PDF's own text. Compare it with the original before saving." : "Read from a picture, so a digit can be wrong even where it looks right. Compare each row with its picture, and check the date and the lab too."),
-    v.patient && p(`Name on the document: ${v.patient}.`, before.length > 0 && !before.some((x) => samePerson(x, v.patient)) && el("strong", {}, " This isn't the name on earlier reports. Is it someone else's?")),
+    v.patient ? p(`Name on the document: ${v.patient}.`, before.length > 0 && !before.some((x) => samePerson(x, v.patient)) ? el("strong", {}, " This isn't the name on earlier reports. Is it someone else's?") : before.length > 1 && el("strong", {}, ` Reports with different names are saved here (${before.join(", ")}). Check that this one belongs here.`)) : p("No name was found on it. Check whose report this is."),
+    v.picture && p("Part of the document is a picture, and the app didn't read that part. Check that no result is missing."),
     !v.dated && p("No certain date was found. Type it, or leave it empty to use the day the document was added."), v.there > 0 && p(`${v.there} ${v.there === 1 ? "result is" : "results are"} already in this record and left out here.`));
 }
-function saveChecked(r, typed) {
-  const draft = { ...typed, results: typed.results.map((x) => (x.at ? { ...x, at: (({ parts, ...at }) => at)(x.at) } : x)) }, v = draft.review;   // the columns are only for the picture
-  if (draft.from) settle(r, draft, { text: v?.text }); else { saveEntry(r, draft, draft.seen); if (v?.text && draft.files.some((x) => x.id === v.files[0])) setText(r, v.files[0], draft.id, v.text); }
+function saveChecked(r, draft) {
+  const v = draft.review;
+  if (draft.from) settle(r, draft, { texts: v?.texts || {} }); else { saveEntry(r, draft, draft.seen); for (const f of draft.files) if (v?.texts[f.id]) setText(r, f.id, draft.id, v.texts[f.id]); }
   const known = r.items.patients?.value || [];
   if (v?.patient && !known.some((x) => samePerson(x, v.patient))) putItem(r, { type: "setting", id: "patients", value: [...known, v.patient] });
 }

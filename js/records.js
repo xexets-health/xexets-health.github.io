@@ -4,7 +4,7 @@ import { readVault, writeVault, finishReset } from "./vault.js";
 import { ConflictError, DriveError } from "./onedrive.js";
 
 const FORMAT = 1, TAGS = 200, KEEP = 12, WEEK = 7 * 86400000;
-const LATEST = new Set(["waiting", "text", "setting", "test"]);
+const LATEST = new Set(["text", "setting", "test"]);
 const EMPTY_SIZE = 150;   // records.bin with nothing in it is smaller than this
 const FILE = "records.bin", VAULT = "vault.json", FOLDERS = ["files", "suggestions", "backups"];
 
@@ -43,18 +43,33 @@ function contentId(text) {
   return h.map((x) => (x >>> 0).toString(16).padStart(8, "0")).join("");
 }
 
+const union = (a, b, key) => [...a, ...b.filter((x) => !a.some((y) => y[key] === x[key]))];
+/** Two states of one waiting document. Photos joined on either side stay. */
+function bothWaiting(m, t) {
+  const [last, other] = m.changed > t.changed ? [m, t] : [t, m], [long, short] = m.files.length > t.files.length ? [m, t] : [t, m], files = union(long.files, short.files, "id"), readings = union(last.readings || [], other.readings || [], "file");
+  return { ...last, files, readings, state: files.every((f) => readings.some((x) => x.file === f.id)) ? "read" : files.length === last.files.length ? last.state : "unread" };
+}
+/** Pages joined to a document on one side while it was checked or dismissed on the other: they go on waiting by themselves. */
+export function leftWaiting(w, known) {
+  const files = w.files.filter((f) => !known.has(f.id)), readings = (w.readings || []).filter((x) => files.some((f) => f.id === x.file));
+  return files.length ? { type: "waiting", id: `more-${files[0].id}`, files, readings, state: readings.length === files.length ? "read" : "unread", created: w.created, changed: w.changed } : null;
+}
+
 /** base is what both sides started from. Nothing passed in is changed. */
 export function mergeRecords(base, mine, theirs) {
-  const items = {}, conflicts = [];
+  const items = {}, conflicts = [], more = [];
   for (const id of new Set([...Object.keys(theirs.items), ...Object.keys(mine.items), ...Object.keys(base.items)])) {
     const b = base.items[id], m = mine.items[id], t = theirs.items[id];
     let keep;
     if (same(m, t) || same(b, m)) keep = t;
     else if (same(b, t)) keep = m;
-    else if (m && t && isWaiting(m) !== isWaiting(t)) keep = isWaiting(m) ? t : m;   // checked or dismissed on one device: that settles it
+    else if (m && t && isWaiting(m) !== isWaiting(t)) {   // checked or dismissed on one device: that settles it
+      keep = isWaiting(m) ? t : m; more.push(leftWaiting(isWaiting(m) ? m : t, new Set([...(b?.files || []), ...(keep.files || [])].map((f) => f.id))));
+    }
     else if (m && t && !m.deleted && same(content(m), content(t))) keep = m.changed > t.changed ? m : t;   // the same thing done on both
     else if (!m || m.deleted) keep = t || m;         // an edit beats a deletion
     else if (!t || t.deleted) keep = m;
+    else if (isWaiting(m) && isWaiting(t)) keep = bothWaiting(m, t);
     else if (LATEST.has(m.type) && m.type === t.type) keep = m.changed > t.changed ? m : t;   // nothing the user wrote: no second version
     else {
       keep = t;
@@ -64,6 +79,7 @@ export function mergeRecords(base, mine, theirs) {
     }
     if (keep) items[id] = keep;
   }
+  for (const w of more) if (w && !items[w.id]) items[w.id] = w;
   // A report that was edited here and deleted there comes back, and so must the results that went with it.
   for (const [id, b] of Object.entries(base.items)) {
     if ((b.type !== "result" && b.type !== "text") || !items[id]?.deleted || !items[b.entry] || items[b.entry].deleted) continue;

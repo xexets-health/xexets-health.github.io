@@ -8,9 +8,9 @@ const bytes = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 /** pages: [{ texts, jpeg: { data, w, h }, hidden, rotate }] */
 export function makePdf(pages) {
   const body = ["<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"], kids = [], obj = (s) => { body.push(s); return body.length; };
-  for (const { texts = [], jpeg, hidden, rotate = 0 } of pages) {
+  for (const { texts = [], jpeg, hidden, rotate = 0, box = [595, 842, 0, 0], strips = 1 } of pages) {
     const img = jpeg && obj(`<< /Type /XObject /Subtype /Image /Width ${jpeg.w} /Height ${jpeg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.data.length} >>\nstream\n${Array.from(jpeg.data, (b) => String.fromCharCode(b)).join("")}\nendstream`);
-    const draw = `${img ? "q 595 0 0 842 0 0 cm /I Do Q\n" : ""}${texts.map(([x, y, t]) => `BT /F1 11 Tf ${hidden ? "3 Tr " : ""}${x} ${842 - y} Td (${t.replace(/[\\()]/g, "\\$&")}) Tj ET`).join("\n")}`, c = obj(`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`);
+    const draw = `${img ? Array.from({ length: strips }, (_, i) => `q ${box[0]} 0 0 ${box[1] / strips} ${box[2]} ${box[3] + (i * box[1]) / strips} cm /I Do Q\n`).join("") : ""}${texts.map(([x, y, t]) => `BT /F1 11 Tf ${hidden ? "3 Tr " : ""}${x} ${842 - y} Td (${t.replace(/[\\()]/g, "\\$&")}) Tj ET`).join("\n")}`, c = obj(`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`);
     kids.push(obj(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Rotate ${rotate} /Resources << /Font << /F1 3 0 R >> ${img ? `/XObject << /I ${img} 0 R >>` : ""} >> /Contents ${c} 0 R >>`));
   }
   body[1] = `<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(" ")}] /Count ${kids.length} >>`;

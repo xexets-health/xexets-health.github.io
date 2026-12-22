@@ -1,6 +1,6 @@
 // Documents waiting to be checked. Until then they are in Review only: no record, no date, no results.
 // { type: "waiting", id, files, state: "unread" | "read" | "failed", readings: [{ file, id, size }] }. Once checked, the same item becomes the record.
-import { putItem, deleteItem } from "./records.js";
+import { putItem, deleteItem, leftWaiting } from "./records.js";
 import { items, saveEntry, setText } from "./entries.js";
 import { showDate } from "./values.js";
 
@@ -27,11 +27,13 @@ export const combine = (list) => ({ v: 1, reader: list.find((x) => !x.reading.su
 /** What the form starts from. Rows get the same IDs on every device, so approving twice doesn't add them twice. */
 export function startDraft(r, id, s, reading) {
   const w = waitingById(r, id), place = (at) => { const p = reading.pages[at.page - 1]; return { ...at, file: p.file || w.files[0]?.id, page: p.page || at.page }; };
-  return { form: "entry", from: "waiting", id, kind: s.kind, date: s.date ? showDate(s.date) : "", dateIs: s.dateIs, title: s.title, labels: [], place: s.place, person: "", text: "", files: w.files, seen: { [id]: w.changed },
+  return { form: "entry", from: "waiting", id, kind: s.kind, date: s.date ? showDate(s.date) : "", dateIs: s.dateIs, title: s.title, labels: [], place: s.place, person: "", text: "", files: w.files, had: w.files.map((f) => f.id), seen: { [id]: w.changed },
     results: s.rows.map((x, n) => ({ id: `${id}-r${n}`, name: x.name, raw: x.raw, unit: x.unit, range: x.range, note: "", origin: reading.reader, at: place(x.at), ...(x.test && { test: x.test }) })) };
 }
-/** The waiting item becomes the record. text: everything that was read, for searching. */
-export function settle(r, draft, { text = "" } = {}) {
+/** The waiting item becomes the record. texts: file ID -> what was read in it, for searching. */
+export function settle(r, draft, { text = "", texts = text && draft.files.length ? { [draft.files[0].id]: text } : {} } = {}) {
+  const w = waitingById(r, draft.id), more = w && leftWaiting(w, new Set([...(draft.had || []), ...draft.files.map((f) => f.id)]));   // pages joined to it since: not checked yet
   saveEntry(r, draft, draft.seen);
-  if (text && draft.files.length && r.items[draft.id]?.type === "entry") setText(r, draft.files[0].id, draft.id, text);
+  if (more && !r.items[more.id]) putItem(r, more);
+  if (r.items[draft.id]?.type === "entry") for (const f of draft.files) if (texts[f.id]) setText(r, f.id, draft.id, texts[f.id]);
 }

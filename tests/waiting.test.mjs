@@ -43,6 +43,26 @@ test("photos of one report are joined in order", () => {
   assert.deepEqual(W.waiting(r).map((w) => w.id).sort(), ["w2", "w3"]); assert.deepEqual(r.items.w3.files.map((x) => x.id), ["f3", "f1"]); assert.deepEqual([r.items.w3.state, r.items.w3.readings.length], ["unread", 1]);
   const all = W.combine([{ file: "f3", reading }, { file: "f1", reading: { ...reading, sure: false, reader: "tesseract" } }]); assert.equal(all.sure, false); assert.deepEqual(all.pages.map((p) => [p.file, p.page]), [["f3", 1], ["f1", 1]]);
 });
+const filesOf = (r) => [...new Set(Object.values(r.items).filter((i) => !i.deleted).flatMap((i) => (i.files || []).map((x) => x.id)))].sort();
+test("photos joined on one device while the other reads, checks or dismisses the first: no photo is lost", () => {
+  const b = base(); W.addWaiting(b, [f("f2")], { id: "w2", now: at("2026-03-04T11:00:00Z") }); const joined = copy(b); W.join(joined, ["w1", "w2"]);
+  const read = later((() => { const r = copy(b); W.setReading(r, "w1", [{ file: "f1", id: "x", size: 1 }]); return r; })()), done = settle(copy(b)), gone = copy(b); W.dismiss(gone, "w1");
+  for (const [m, t] of [[joined, read], [read, joined]]) { const { records } = mergeRecords(b, m, t); assert.deepEqual(records.items.w1.files.map((x) => x.id), ["f1", "f2"]); assert.equal(records.items.w1.state, "unread"); assert.equal(records.items.w1.readings.length, 1); assert.equal(W.waiting(records).length, 1); }
+  for (const [m, t] of [[joined, done], [done, joined]]) { const { records, conflicts } = mergeRecords(b, m, t); assert.deepEqual(filesOf(records), ["f1", "f2"]); assert.deepEqual(conflicts, []); assert.deepEqual(records.items.w1.files.map((x) => x.id), ["f1"], "an unchecked page isn't slipped into the record"); assert.deepEqual(W.waiting(records).map((w) => w.files.map((x) => x.id)), [["f2"]]); }
+  for (const [m, t] of [[joined, gone], [gone, joined]]) assert.deepEqual(filesOf(mergeRecords(b, m, t).records), ["f2"]);
+  const one = mergeRecords(b, joined, done).records, two = mergeRecords(b, done, joined).records; assert.deepEqual(W.waiting(one).map((w) => w.id), W.waiting(two).map((w) => w.id));
+});
+test("a check that started before the document was read or joined elsewhere still becomes the record", () => {
+  for (const change of [(r) => W.setReading(r, "w1", [{ file: "f1", id: "x", size: 1 }]), (r) => W.setReading(r, "w1", [], "failed"), (r) => W.join(r, ["w1", "w2"])]) {
+    const r = base(); W.addWaiting(r, [f("f2")], { id: "w2" }); const d = sheet(r); change(r); later(r); W.settle(r, d, { text: "x" });
+    assert.equal(r.items.w1.type, "entry"); assert.equal(E.entries(r).length, 1); assert.equal(E.resultsOf(r, "w1").length, 1); assert.ok(!Object.values(r.items).some((i) => i.conflictOf)); assert.equal(E.lostResults(r).length, 0); assert.deepEqual(filesOf(r), ["f1", "f2"]); assert.equal(W.waiting(r).length, 1 );
+  }
+});
+test("a saved check is recognised as saved, so it isn't opened again after locking", () => {
+  const r = base(), d = sheet(r); d.results[0].at.parts = [{ x: 0, w: 1, head: "Esame" }]; W.settle(r, d, {}); assert.equal(E.isSaved(r, d), true); assert.ok(!JSON.stringify(r).includes("parts")); d.results[0].raw = "2,2"; assert.equal(E.isSaved(r, d), false);
+});
+test("two rows with one ID are refused, never merged", () => { const r = base(), d = sheet(r); d.results.push({ ...d.results[0], name: "PCR", raw: "0,3", test: "crp" }); assert.throws(() => W.settle(r, d, {}), /same row/); });
+test("each joined document keeps its own text", () => { const r = base(); W.addWaiting(r, [f("f2")], { id: "w2" }); W.join(r, ["w1", "w2"]); W.settle(r, sheet(r), { texts: { f1: "uno", f2: "due" } }); assert.deepEqual([...E.docText(r)], [["f1", "uno"], ["f2", "due"]]); });
 test("search finds words inside the document, and deleting the record deletes them", () => {
   const r = settle(base()); assert.deepEqual(V.search(r, "PERCHE ripetere").entries.map((e) => e.entry.id), ["w1"]); const d = E.editable(r, "w1"); E.deleteEntry(r, "w1", d.seen); assert.doesNotMatch(JSON.stringify(r), /ripetere/);
   const q = settle(base()), e = E.editable(q, "w1"); E.saveEntry(q, { ...e, files: [], text: "kept" }, e.seen); assert.doesNotMatch(JSON.stringify(q), /ripetere/); const long = base(); W.settle(long, sheet(long), { text: "x".repeat(50000) }); assert.equal(long.items["text:f1"].text.length, 20000);
