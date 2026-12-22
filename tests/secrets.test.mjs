@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkPassword, generatePassword, newRecoveryCode, parseRecoveryCode, RecoveryCodeError } from "../js/secrets.js";
+import { checkPassword, generatePassword, newRecoveryCode, parseRecoveryCode, RecoveryCodeError, sameGroup } from "../js/secrets.js";
 import { WORDS } from "../js/words.js";
 
 const hex = (b) => Buffer.from(b).toString("hex");
@@ -65,4 +65,8 @@ test("one wrong character, or two swapped, is always caught", () => {
 test("wrong length or symbols refused", () => {
   const { text } = newRecoveryCode();
   for (const t of ["", text.slice(0, -1), text + "0", text.replace(/.$/, "U"), text.replace(/^./, "*")]) refused(t);
+});
+
+test("typing back part of the recovery code allows look-alikes", () => {
+  assert.ok(sameGroup(" 01ab ", "01AB")); assert.ok(sameGroup("oIaB", "01AB")); assert.ok(!sameGroup("01AC", "01AB")); assert.ok(!sameGroup("", "01AB"));
 });

@@ -92,3 +92,23 @@ test("results worth checking", () => {
   assert.deepEqual(codes({}), []); assert.deepEqual(codes({ raw: "900" }), ["last"]); assert.deepEqual(codes({ raw: "9" }), ["last"]); assert.deepEqual(codes({ raw: "600", range: "70-100" }), ["range", "last"]); assert.deepEqual(codes({ raw: "90", unit: "furlongs" }), ["unit"]); assert.deepEqual(codes({ unit: "" }), ["no-unit"]);
   assert.deepEqual(codes({ raw: "90 H", range: "70-100" }), ["mark"]); assert.deepEqual(codes({ range: "M 1-2 F 3-4" }), ["no-range"]); assert.deepEqual(codes({ raw: "5,0", unit: "mmol/l" }, "2024-02-03"), ["again"]); assert.deepEqual(codes({ raw: "tracce" }), []); assert.deepEqual(codes({ raw: "10", range: "70-100" }), ["range", "last"]);
 });
+
+// ------------------------------------------------------------------ choosing between two versions
+test("the second version can replace the first, keeping its results, or be dropped", () => {
+  for (const use of [true, false]) {
+    const r = emptyRecords(); save(r, lab({ results: [hb] })); const seen = E.editable(r, "e1").seen; r.items.e1 = { ...r.items.e1, text: "theirs", changed: at(50) };
+    save(r, lab({ text: "mine", results: [hb] }), seen); const second = live(r, "entry").find((e) => e.conflictOf); assert.equal(second.text, "mine");
+    if (use) E.useVersion(r, second.id); else E.dropVersion(r, second.id);
+    const l = live(r, "entry"); assert.deepEqual(l.map((e) => [e.id, e.text, e.conflictOf]), [["e1", use ? "mine" : "theirs", undefined]]); assert.equal(E.resultsOf(r, "e1").length, 1);
+  }
+});
+test("choosing a second version of a result brings it into the trend, also when the first is gone", () => {
+  for (const gone of [false, true]) {
+    const r = emptyRecords(); save(r, lab({ results: [hb] })); putItem(r, { ...r.items.r1, id: "x", raw: "15,2", conflictOf: "r1" }); if (gone) deleteItem(r, "r1");
+    E.useVersion(r, "x"); assert.deepEqual(E.resultsOf(r, "e1").map((x) => [x.raw, x.conflictOf]), [["15,2", undefined]]);
+  }
+});
+test("second versions of health items and old notes", () => {
+  const r = emptyRecords(); putItem(r, { type: "allergy", id: "a", name: "Penicillin", reaction: "", text: "" }); putItem(r, { type: "allergy", id: "b", name: "Penicillin", reaction: "rash", text: "", conflictOf: "a" }); E.useVersion(r, "b"); assert.deepEqual(live(r, "allergy").map((i) => [i.id, i.reaction]), [["a", "rash"]]);
+  putItem(r, { type: "note", id: "n", text: "one" }); putItem(r, { type: "note", id: "m", text: "two", conflictOf: "n" }); E.useVersion(r, "m"); assert.deepEqual(E.entries(r).map((e) => [e.id, e.text, e.conflictOf]), [["n", "two", undefined]]);
+});

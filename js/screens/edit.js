@@ -1,0 +1,213 @@
+// Typing records in. Nothing is guessed: whatever could be read two ways is asked, and what looks wrong is said before saving.
+import { el, p, field, form, action, choice, sure, say } from "../ui.js";
+import { readValue, readDate, showDate } from "../values.js";
+import { TESTS, testById, matchTest, plainName } from "../catalogue.js";
+import { KINDS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult } from "../entries.js";
+import { read, places, FLAGS } from "../views.js";
+import { app, records, sections, formPage, returnTo, back, visit } from "./frame.js";
+import { begin, touch, forget, finish, isDirty, isOpen, newId } from "./draft.js";
+import { openEntry } from "./rows.js";
+import { size } from "./entry.js";
+import { healthPage, PLURAL } from "./health.js";
+
+const PLACE = { lab: "Lab", measure: null, note: null }, PERSON = { visit: "Doctor", scan: "Doctor", letter: "From", vaccination: "Given by" }, SUGGESTED_TAGS = 8;
+const HINTS = { lab: "Values from a lab report", measure: "Blood pressure, weight, temperature", scan: "X-ray, ultrasound, MRI", visit: "What was said and decided", letter: "From a doctor or hospital", note: "Anything else", vaccination: "Vaccine and date" };
+const today = () => { const d = new Date(), two = (n) => String(n).padStart(2, "0"); return showDate(`${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`); };
+const emptyRow = () => ({ id: newId(), name: "", raw: "", unit: "", range: "", note: "" });
+const isBlank = (x) => ![x.name, x.raw, x.unit, x.range, x.note].some((v) => String(v ?? "").trim());
+
+// ------------------------------------------------------------------ Add
+sections.add = { label: "Add", pane: () => ({ title: "What are you adding?", body: [
+  el("ul", { class: "rows" }, Object.entries(KINDS).map(([kind, name]) => el("li", {}, el("button", { type: "button", onclick: () => editEntry({ form: "entry", id: newId(), kind, date: kind === "note" || kind === "measure" ? today() : "", dateIs: kind === "lab" ? "sample" : "", title: "", labels: [], place: "", person: "", text: "", files: [], results: [], seen: {} }) }, el("span", { class: "title" }, name), el("span", { class: "hint" }, HINTS[kind]))))),
+  el("h2", {}, "Health summary"),
+  el("ul", { class: "rows" }, Object.entries(HEALTH).map(([type, name]) => el("li", {}, el("button", { type: "button", onclick: () => editHealth({ form: "health", type, id: newId(), seen: {} }) }, el("span", { class: "title" }, name)))))] }) };
+
+// ------------------------------------------------------------------ pieces
+const bind = (d, key, label, props = {}) => { const f = field(label, { autocomplete: "off", autocapitalize: "sentences", ...props, oninput: () => { d[key] = f.value; touch(); props.oninput?.(); } }); f.input.value = d[key] ?? ""; return f; };
+const datalist = (id, values) => el("datalist", { id }, [...new Set(values)].map((v) => el("option", { value: v })));
+
+function tagsField(d) {
+  const known = labels(records()).map((l) => l.label), chosen = el("div", { class: "tags" }), more = el("div", { class: "chips tagged" });
+  const add = field("Add a tag", { autocomplete: "off", autocapitalize: "sentences", enterkeyhint: "done", hint: "Return or a comma adds it.", oninput: () => { d.tagText = add.value; touch(); }, onkeydown: (e) => {
+    if (e.key === "Enter" && !add.value.trim()) return;   // moves on, like every other box
+    if (e.key === "Enter" || e.key === ",") { e.preventDefault(); e.stopPropagation(); try { commit(); } catch (x) { say(x.message); } }
+  } });
+  add.input.value = d.tagText ?? "";
+  const set = (list) => { d.labels = cleanLabels(list, known); draw(); touch(); };
+  function commit() { if (add.value.trim()) { set([...d.labels, ...add.value.split(",")]); } add.input.value = ""; d.tagText = ""; }
+  function draw() {
+    chosen.replaceChildren(...d.labels.map((l) => el("button", { type: "button", class: "tag", "aria-label": `Remove ${l}`, onclick: () => { set(d.labels.filter((x) => x !== l)); add.input.focus(); } }, l, el("span", {}, " ✕"))));
+    more.replaceChildren(...known.filter((l) => !d.labels.includes(l)).slice(0, SUGGESTED_TAGS).map((l) => el("button", { type: "button", class: "chip", onclick: () => { set([...d.labels, l]); add.input.focus(); } }, l)));
+  }
+  draw();
+  return { node: el("fieldset", {}, el("legend", {}, "Tags"), chosen, add.node, more), commit };
+}
+
+function filesField(d) {
+  const list = el("ul", { class: "rows" }), sending = new Set(), problems = el("div", { role: "alert" });
+  const apple = app.device === "iPhone" || app.device === "iPad";   // without HEIC in the list, iPhone hands over JPEG, which every browser can show
+  const input = el("input", { type: "file", multiple: true, hidden: true, accept: `application/pdf,.pdf,image/jpeg,image/png${apple ? "" : ",image/heic,.heic"}`, onchange: () => { const all = [...input.files]; input.value = ""; send(all); } });
+  const row = (name, text, more) => el("li", { class: "file" }, el("span", {}, el("span", { class: "title" }, name), el("span", { class: "hint" }, text)), more);
+  function draw() {
+    list.replaceChildren(...d.files.map((f) => row(f.name, size(f.size), el("button", { type: "button", class: "plain", onclick: () => { d.files = d.files.filter((x) => x !== f); draw(); touch(); } }, "Remove", el("span", { class: "unseen" }, ` ${f.name}`)))), ...[...sending].map((s) => (s.node = row(s.name, s.done ? `Sending, ${Math.floor(s.done * 100)}%` : "Waiting to send"))));
+  }
+  async function send(files) {
+    problems.replaceChildren();
+    const jobs = files.map((f) => ({ name: f.name, file: f, done: 0 })); for (const j of jobs) sending.add(j);
+    draw();
+    for (const j of jobs) {   // one at a time: a phone has little memory
+      try {
+        const f = await app.keeper.attach({ name: j.name, bytes: new Uint8Array(await j.file.arrayBuffer()) }, (x) => { j.done = x; app.keeper.session.activity(); draw(); });
+        if (!isOpen(d)) return;
+        d.files = [...d.files, f]; touch(); await app.keeper.saveDraft();
+      } catch (e) { if (!isOpen(d)) return; problems.append(el("p", { class: "error" }, `${e.message} ${/^“/.test(e.message) ? "" : `“${j.name}” wasn't added.`}`)); }
+      finally { sending.delete(j); draw(); }
+    }
+  }
+  draw();
+  return { sending, node: el("fieldset", {}, el("legend", {}, "Files"), list, problems, input, el("button", { type: "button", class: "second", onclick: () => input.click() }, "Attach PDFs or photos"), el("p", { class: "hint" }, "Up to 100 MB each. They are encrypted before they leave this device.")) };
+}
+
+/** The unit last used for this test at this lab. */
+function usualUnit(testId, place) {
+  const r = records(), at = plainName(place || ""), of = new Map(entries(r).filter((e) => e.kind === "lab" && plainName(e.place) === at).map((e) => [e.id, e.date]));
+  return items(r, "result").filter((x) => x.test === testId && x.unit && of.has(x.entry)).sort((a, b) => (of.get(a.entry) < of.get(b.entry) ? 1 : -1))[0]?.unit || "";
+}
+
+function resultsField(d) {
+  const box = el("div", {}), extra = extras(records()), typed = items(records(), "result").map((x) => x.name);
+  const names = datalist("test-names", [...typed, ...TESTS.flatMap((t) => [t.name, ...(t.names || [])]), ...extra.tests.map((t) => t.name)]);
+  const again = el("div", {});
+  if (!d.results.length || !isBlank(d.results.at(-1))) d.results.push(emptyRow());
+
+  function row(x) {
+    const status = el("div", { class: "status", "aria-live": "polite" }), n = () => d.results.indexOf(x) + 1;
+    const input = (key, label, props = {}) => { const f = bind(x, key, label, { autocapitalize: "none", ...props, oninput: () => { changed(key); } }); f.input.addEventListener("change", () => check(true)); return f; };
+    const name = input("name", "Test", { list: "test-names", autocapitalize: "sentences" }), value = input("raw", "Value", { inputmode: "decimal" }), unit = input("unit", "Unit"), range = input("range", "Range"), note = input("note", "Note");
+    note.node.hidden = !x.note;
+    // The number keyboard has no letters or "<".
+    const letters = el("button", { type: "button", class: "show touch-only", "aria-label": "Use letters for this value", onclick: () => { const on = value.input.inputMode === "decimal"; value.input.inputMode = on ? "text" : "decimal"; letters.textContent = on ? "123" : "abc"; value.input.focus(); } }, "abc");
+    value.node.querySelector(".box").append(letters);
+
+    const found = () => (x.name.trim() ? matchTest(x.name, x.unit, extra) : {});
+    const test = () => (x.own ? null : (x.test && testById(x.test, extra)) || found().test || null);
+    function changed(key) {
+      if (key === "name") { delete x.test; delete x.own; }
+      if (key === "raw") delete x.decimal;
+      if (key === "unit") x.suggested = false;
+      const t = key === "name" && test();
+      if (key === "name" && (!x.unit || x.suggested)) { const u = t ? usualUnit(t.id, d.place) : ""; if (u !== x.unit) { x.unit = unit.input.value = u; } x.suggested = !!u; }
+      if (d.results.at(-1) === x && !isBlank(x)) { d.results.push(emptyRow()); box.append(row(d.results.at(-1))); numbers(); }
+      check(false);
+    }
+    function check(full) {
+      const out = [], t = test(), v = x.raw.trim() ? readValue(x.raw, x) : null;
+      if (x.name.trim() && !t) {
+        const f = found(), options = f.options || [], rest = TESTS.filter((o) => !options.includes(o)).sort((a, b) => a.name.localeCompare(b.name));
+        const c = choice("Which test is this?", [["", "Choose…"], ...options.map((o) => [o.id, o.name]), ["own", `Keep “${x.name.trim()}” as my own test`], ...(options.length ? [] : rest.map((o) => [o.id, o.name]))], x.own ? "own" : "", (id) => { delete x.own; delete x.test; if (id === "own") x.own = true; else if (id) x.test = id; touch(); if (id && id !== "own" && !x.unit) { x.unit = unit.input.value = usualUnit(id, d.place); x.suggested = !!x.unit; } check(true); value.input.focus(); });
+        if (x.own) out.push(el("p", { class: "hint" }, `Kept as your own test, “${x.name.trim()}”. `, el("button", { type: "button", class: "plain", onclick: () => { delete x.own; touch(); check(true); } }, "Change"))); else out.push(c.node);
+      } else if (t && plainName(t.name) !== plainName(x.name)) out.push(el("p", { class: "hint" }, t.name));
+      if (v?.kind === "ask") out.push(el("div", { class: "ask" }, el("p", {}, `How should “${x.raw.trim()}” be read?`), el("div", { class: "chips" }, v.options.map((o) => el("button", { type: "button", class: "chip", onclick: () => { x.decimal = [".", ","].find((s) => readValue(x.raw, { decimal: s }).number === o); touch(); check(true); unit.input.focus(); } }, String(o))))));
+      else if (v?.kind === "number") { const y = read({ ...x, entry: "", test: "" }), sure = y.range && !y.value.sign; out.push(el("p", { class: "hint" }, `Read as ${y.value.sign}${y.value.number}${x.unit.trim() ? ` ${x.unit.trim()}` : ""}${y.flag ? `, ${FLAGS[y.flag].toLowerCase()}` : sure ? ", in range" : ""}`)); }
+      else if (v) out.push(el("p", { class: "hint" }, "Kept as text."));
+      if (full && v && v.kind !== "ask" && (t || x.own)) for (const w of warningsFor(x, t)) out.push(el("p", { class: w.info ? "hint" : "warn" }, w.text));
+      status.replaceChildren(...out);
+    }
+    const warningsFor = (x, t) => { let date = ""; try { date = readDate(d.date, new Date()); } catch { /* said when saving */ } return checkResult(records(), { ...x, test: t?.id || `test:${plainName(x.name)}`, entry: d.id, date }); };
+    const extraNote = el("button", { type: "button", class: "plain", onclick: () => { note.node.hidden = false; extraNote.hidden = true; note.input.focus(); } }, "Add a note");
+    extraNote.hidden = !!x.note;
+    const node = el("fieldset", { class: "result" }, el("legend", { class: "unseen" }), el("div", { class: "cells" }, name.node, value.node, unit.node, range.node), note.node, status,
+      el("div", { class: "row-ends" }, extraNote, el("button", { type: "button", class: "plain", onclick: () => { const i = d.results.indexOf(x); d.results.splice(i, 1); node.remove(); if (!d.results.length || !isBlank(d.results.at(-1))) { d.results.push(emptyRow()); box.append(row(d.results.at(-1))); } numbers(); touch(); (box.children[Math.min(i, box.children.length - 1)].querySelector("input")).focus(); } }, "Remove", el("span", { class: "unseen" }))));
+    node.recheck = () => check(true); node.number = () => { node.querySelector("legend").textContent = `Result ${n()}`; node.querySelector(".row-ends > :last-child .unseen").textContent = ` result ${n()}`; };
+    check(!isBlank(x));
+    return node;
+  }
+  const numbers = () => { for (const c of box.children) c.number(); again.hidden = d.results.some((x) => !isBlank(x)); };
+  const last = entries(records()).filter((e) => e.kind === d.kind && e.id !== d.id && !e.conflictOf && resultsOf(records(), e.id).length).sort((a, b) => (a.date < b.date ? 1 : -1));
+  if (last.length) again.append(el("button", { type: "button", class: "second", onclick: () => {
+    const from = last.find((e) => d.place && plainName(e.place) === plainName(d.place)) || last[0], own = (x) => x.test.startsWith("test:");
+    d.results = [...resultsOf(records(), from.id).filter((x) => !x.conflictOf).map((x) => ({ ...emptyRow(), name: x.name, unit: x.unit, test: x.test, ...(own(x) && !testById(x.test, extra) ? { own: true } : {}) })), emptyRow()];
+    box.replaceChildren(...d.results.map(row)); numbers(); touch(); box.querySelectorAll(".result input")[1].focus();
+  } }, "Same tests as last time"));
+  box.replaceChildren(...d.results.map(row)); numbers();
+  return { node: el("fieldset", {}, el("legend", {}, "Results"), names, again, box, el("p", { class: "hint" }, "Type everything as it is on the report. Return moves to the next box.")), recheck: () => { for (const c of box.children) c.recheck(); } };
+}
+
+/** Return moves to the next box, and from the last one to Save. */
+function moveOnReturn(f) {
+  f.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" || e.target.tagName !== "INPUT" || e.isComposing) return;
+    e.preventDefault();
+    if (e.metaKey || e.ctrlKey) return f.requestSubmit();
+    const all = [...f.querySelectorAll("input:not([type=file]):not([hidden]), textarea")].filter((x) => x.offsetParent), i = all.indexOf(e.target), results = [...f.querySelectorAll(".result")].at(-1);
+    if (results && e.target === results.querySelector("input") && !e.target.value) return f.querySelector(".main").focus();   // an empty last row: done
+    (all[i + 1] || f.querySelector(".main")).focus();
+  });
+  return f;
+}
+
+function leave(draw) {
+  const go = async () => { await finish(); return returnTo; };
+  if (!isDirty()) { forget(); return returnTo(); }
+  formPage("Leave without saving?", [p("What you typed isn't saved yet."), el("button", { type: "button", class: "main", onclick: () => draw("Not saved yet.") }, "Keep writing"), action("Discard changes", go, "danger")]);
+}
+
+/** Saves, then shows next(). Nothing can be typed meanwhile, and a save that ends after locking leaves the draft alone. */
+async function save(d, fields, work, next) {
+  fields.inert = true;
+  const versions = () => Object.values(records()?.items || {}).filter((i) => i.conflictOf).length, before = versions();
+  try {
+    await app.keeper.save(work);
+    if (!isOpen(d)) return;
+    const more = versions() > before;
+    await finish();
+    say(more ? "This was changed on another device too, so both versions were kept." : app.keeper.unsent ? "Saved on this device. It will be sent when OneDrive can be reached." : "Saved.");
+    return next;
+  } finally { fields.inert = false; }
+}
+
+// ------------------------------------------------------------------ a record
+export function editEntry(d, message) {
+  if (!app.keeper.unlocked) return;
+  const exists = d.id in d.seen, kind = KINDS[d.kind] ? d.kind : "note", known = places(records()), warnings = el("div", { class: "warnings", role: "alert" });
+  d.form = "entry";
+  let accepted = "", f = null;
+  const button = () => f.querySelector(":scope > .main");
+  begin(d, { changed: !!message, touched: () => { if (accepted) { accepted = ""; warnings.replaceChildren(); button().textContent = "Save"; } } });
+  const hasResults = kind === "lab" || kind === "measure" || d.results.some((x) => !isBlank(x)), results = hasResults && resultsField(d), tags = tagsField(d), files = filesField(d);
+  const date = bind(d, "date", "Date", { hint: "Day first: 3/2/2024. A month (2/2024) or a year is fine too.", placeholder: "", autocapitalize: "none" });
+  date.input.addEventListener("change", () => results?.recheck?.());
+  const place = PLACE[kind] === null && !d.place ? null : bind(d, "place", PLACE[kind] || "Place", { list: "places" }), person = PERSON[kind] || d.person ? bind(d, "person", PERSON[kind] || "Doctor") : null;
+  const text = bind(d, "text", kind === "note" ? "Note" : "Notes", { type: "textarea", rows: kind === "note" ? "8" : "3", autocorrect: "on", spellcheck: "true", ...(kind === "note" && !exists ? { autofocus: true } : {}) });
+  const title = bind(d, "title", kind === "vaccination" ? "Vaccine" : "Title", { hint: kind === "vaccination" ? null : "Optional. Without one, the app makes one from what you type." });
+  const fields = el("div", {}, datalist("places", known), kind === "note" ? [title.node, text.node, date.node] : [title.node, date.node,
+    kind === "lab" && choice("This is the date of", [["sample", "The sample"], ["report", "The report"]], d.dateIs || "sample", (v) => { d.dateIs = v; touch(); }).node], place?.node, person?.node, results?.node, kind !== "note" && text.node, files.node, tags.node);
+  f = moveOnReturn(form("Save", async () => {
+    tags.commit();
+    if (files.sending.size) throw new Error("A file is still being sent. Wait until it's done.");
+    if (kind === "note" && !d.text.trim() && !d.title.trim() && !d.files.length) throw new Error("Write something first.");
+    if (kind === "vaccination" && !d.title.trim()) throw new Error("Which vaccine was it?");
+    const now = records(), trial = structuredClone(now), draft = { ...d, results: d.results.filter((x) => !isBlank(x)) };
+    if (kind === "lab" && !draft.results.length && !d.files.length && !d.text.trim()) throw new Error("Add at least one result, a file or a note.");
+    saveEntry(trial, draft, d.seen);
+    const e = trial.items[d.id], odd = resultsOf(trial, d.id).filter((x) => x.changed !== now.items[x.id]?.changed && !x.conflictOf).flatMap((x) => checkResult(now, { ...x, date: e.date }).filter((w) => !w.info).map((w) => `${x.name}, ${x.raw}${x.unit ? ` ${x.unit}` : ""}: ${w.text}`)), key = JSON.stringify(odd);
+    if (odd.length && accepted !== key) {
+      accepted = key; warnings.replaceChildren(p("Compare with the report before saving:"), el("ul", {}, odd.map((t) => el("li", {}, t)))); button().textContent = "Save anyway"; return;
+    }
+    return save(d, fields, (r) => { saveEntry(r, draft, d.seen); }, () => { returnTo(); if (!exists || !document.querySelector(".facts")) openEntry(d.id); });
+  }, fields, warnings));
+  formPage(exists ? `Edit ${KINDS[kind].toLowerCase()}` : `New ${KINDS[kind].toLowerCase()}`, [message && p(message), f, back("Cancel", () => leave((m) => editEntry(d, m)))]);
+}
+
+// ------------------------------------------------------------------ allergies, medications, conditions
+export function editHealth(d, message) {
+  if (!app.keeper.unlocked) return;
+  const exists = d.id in d.seen, one = HEALTH[d.type].toLowerCase(), more = { allergy: [["reaction", "Reaction"]], medication: [["dose", "Dose"], ["how", "How it's taken"], ["since", "Since"], ["until", "Until"]], condition: [["since", "Since"], ["until", "Until"]] }[d.type];
+  d.form = "health"; begin(d, { changed: !!message });
+  const hint = { since: "A year is enough: 2010.", until: "Leave it empty if it's still going on.", dose: "For example 1000 IU" };
+  const fields = el("div", {}, bind(d, "name", "Name", { autofocus: !exists }).node, more.map(([k, l]) => bind(d, k, l, { hint: hint[k] }).node), bind(d, "text", "Notes", { type: "textarea", rows: "3", autocorrect: "on", spellcheck: "true" }).node);
+  const list = () => { returnTo(); if (document.querySelector("h1").textContent !== PLURAL[d.type]) visit(() => healthPage(d.type)); };
+  const f = moveOnReturn(form("Save", () => save(d, fields, (r) => { saveHealth(r, d, d.seen); }, list), fields));
+  formPage(exists ? `Edit ${one}` : `New ${one}`, [message && p(message), f, back("Cancel", () => leave((m) => editHealth(d, m))),
+    exists && sure("Delete", `This deletes it on all your devices.${d.type === "allergy" ? "" : " If it has ended, fill in “Until” instead: it then moves to the past list."}`, () => save(d, fields, (r) => { deleteHealth(r, d.id, d.seen); }, list))]);
+}

@@ -67,3 +67,7 @@ export function parseRecoveryCode(text) {
   if (crc12(secret) !== check) throw new RecoveryCodeError();
   return secret;
 }
+
+const plain = (s) => s.toUpperCase().replace(/[^A-Z0-9]/g, "").replaceAll("O", "0").replace(/[IL]/g, "1");
+/** Is this the same group of the recovery code, allowing for letters that look alike? */
+export const sameGroup = (typed, group) => plain(typed) === plain(group);

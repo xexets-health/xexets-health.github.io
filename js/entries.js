@@ -88,6 +88,14 @@ function removeAll(r, list, seen) {
   for (const i of list) deleteItem(r, i.id);
 }
 
+/** A second version ("conflictOf") waits until the user picks one. Using it puts its content in the first one's place. */
+export function useVersion(r, id) {
+  const { conflictOf, ...mine } = r.items[id], first = r.items[conflictOf];
+  if (first && !first.deleted) { putItem(r, { ...first, ...mine, id: conflictOf, created: first.created }); deleteItem(r, id); } else putItem(r, mine);
+}
+export const dropVersion = (r, id) => deleteItem(r, id);
+export const versionsOf = (r, id) => Object.values(r.items).filter((i) => !i.deleted && i.conflictOf === id);
+
 const optionalDate = (text, now) => (tidy(text) ? readDate(text, now) : "");
 const blank = (x) => ![x.name, x.raw, x.unit, x.range, x.note].some((v) => tidy(v));
 

@@ -1,0 +1,10 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { layout, ticks } from "../js/chart.js";
+const box = { w: 100, h: 50, left: 10, right: 10, top: 5, bottom: 5 }, pt = (date, number, more = {}) => ({ date, number, sign: "", flag: null, range: null, ...more }), inside = (l) => l.dots.every((d) => d.x >= 10 && d.x <= 90 && d.y >= 5 && d.y <= 45);
+test("one point sits in the middle", () => { const l = layout([pt("2024", 5)], box); assert.equal(l.dots[0].x, 50); assert.ok(inside(l)); assert.equal(l.lines.length, 0); assert.equal(l.dates.length, 1); });
+test("equal values, zero and negative ones stay in the box", () => { for (const v of [[5, 5], [0, 0], [-3, 2], [1e6, 1e-3]]) { const l = layout([pt("2024", v[0]), pt("2025", v[1])], box); assert.ok(inside(l), `${v}`); assert.ok(l.ticks.length); assert.ok(l.dots.every((d) => Number.isFinite(d.y))); } });
+test("higher is up, later is right, in proportion to time", () => { const l = layout([pt("2024-01-01", 1), pt("2024-07-01", 2), pt("2026-01-01", 3)], box); assert.ok(l.dots[0].y > l.dots[2].y); assert.ok(l.dots[1].x - l.dots[0].x < l.dots[2].x - l.dots[1].x); });
+test("the line skips values that aren't exact", () => { const l = layout([pt("2020", 1), pt("2021", 1, { sign: "<" }), pt("2022", 2), pt("2023", 3)], box); assert.equal(l.lines.length, 1); assert.deepEqual(l.dots.map((d) => d.open), [false, true, false, false]); });
+test("a range is drawn only around the result it came with; one-sided ones reach the edge", () => { const l = layout([pt("2020", 1), pt("2021", 2, { range: { low: null, high: 3 } })], box); assert.equal(l.bands.length, 1); assert.equal(l.bands[0].x, 50); assert.ok(Math.abs(l.bands[0].y + l.bands[0].h - 45) < 1e-9); });
+test("ticks are round", () => { assert.deepEqual(ticks(0, 100), [0, 50, 100]); assert.ok(ticks(0.11, 0.29).every((v) => String(v).length <= 5)); assert.deepEqual(layout([], box).dots, []); });

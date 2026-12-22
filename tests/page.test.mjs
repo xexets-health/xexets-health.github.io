@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { TRANSFER_HOST } from "../js/onedrive.js";
 
 const root = new URL("../", import.meta.url), read = (p) => readFileSync(new URL(p, root), "utf8");
-const html = read("index.html"), scripts = readdirSync(new URL("js", root)).filter((f) => f.endsWith(".js"));
+const html = read("index.html"), scripts = readdirSync(new URL("js", root), { recursive: true }).filter((f) => f.endsWith(".js"));
 
 test("nothing can turn record text into page code", () => {
   for (const f of scripts) assert.doesNotMatch(read(`js/${f}`), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|srcdoc|DOMParser|createContextualFragment/, f);
@@ -13,7 +13,7 @@ test("nothing can turn record text into page code", () => {
 test("the policy allows only this app and the three Microsoft addresses", () => {
   const policy = Object.fromEntries(html.match(/Content-Security-Policy" content="([^"]+)"/)[1].split(";").map((d) => d.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
   assert.deepEqual(policy, {
-    "default-src": ["'none'"], "script-src": ["'self'"], "style-src": ["'self'"], "img-src": ["'self'"], "manifest-src": ["'self'"], "worker-src": ["'self'"],
+    "default-src": ["'none'"], "script-src": ["'self'"], "style-src": ["'self'"], "img-src": ["'self'", "blob:"], "manifest-src": ["'self'"], "worker-src": ["'self'"],
     "connect-src": ["https://login.microsoftonline.com", "https://graph.microsoft.com", `https://${TRANSFER_HOST}`], "base-uri": ["'none'"], "form-action": ["'none'"],
   });
   assert.ok(html.indexOf("Content-Security-Policy") < html.search(/<(script|link)/), "before anything loads");
