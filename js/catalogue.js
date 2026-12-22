@@ -158,6 +158,14 @@ const unitNames = new Map([...UNITS.map((u) => [unitKey(u), u]), ...Object.entri
 /** The usual way of writing a unit, or the text itself if the unit isn't known. */
 export const readUnit = (text) => unitNames.get(unitKey(String(text))) || String(text).trim();
 export const isUnit = (text) => unitNames.has(unitKey(String(text)));
+/** For a unit that was badly read from a picture: what it most likely says, or null. Only ever offered, never applied. */
+export function likelyUnit(text) {
+  const t = String(text).trim();
+  if (!t || isUnit(t)) return null;
+  const power = t.match(/^10\D{0,2}\d?\D?(12|[369])\/([pµμu]?)l\W?$/i), tries = [power && `10^${power[1]}/${power[2] ? "µ" : ""}L`, t.replace(/[.,;:*'’]+$/, ""), t.replace(/U[l1|]/g, "UI"), t.replace(/^[pn]g(?=\/dl$)/i, "µg")];
+  const good = tries.find((x) => x && x !== t && isUnit(x));
+  return good ? (good === tries[0] ? good : readUnit(good)) : null;
+}
 
 const line = (f) => (Array.isArray(f) ? f : [f, 0]);
 /** null when there is no safe conversion. */

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { TESTS, SHARED, plainName, matchTest, readUnit, convert, showConverted, testById } from "../js/catalogue.js";
+import { TESTS, SHARED, plainName, matchTest, likelyUnit, readUnit, convert, showConverted, testById } from "../js/catalogue.js";
 
 const id = (name, unit = "", extra) => { const m = matchTest(name, unit, extra); return m.options ? m.options.map((t) => t.id).sort() : m.test?.id ?? null; };
 
@@ -51,4 +51,8 @@ test("no conversion where there isn't a reliable one", () => {
 });
 test("converted values keep the original's precision", () => {
   assert.equal(showConverted(convert("glucose", 5, "mmol/L", "mg/dL"), "5,0"), "90"); assert.equal(showConverted(6.994, "126"), "6.99"); assert.equal(showConverted(47.545, "6.5"), "48"); assert.equal(showConverted(0.000123456, "0,12"), "0.00012"); assert.equal(showConverted(123456, "12"), "123456"); assert.equal(showConverted(5.55, "<5"), "5.6");
+});
+test("a badly read power in a unit gets one likely reading, never applied by itself", () => {
+  for (const [t, want] of [["1043/pL", "10^3/µL"], ["10/%3/uL", "10^3/µL"], ["1076/uL", "10^6/µL"], ["10°6/pL", "10^6/µL"], ["10*3/pL", "10^3/µL"], ["mg/dl.", "mg/dL"], ["mUl/L", "mIU/L"], ["10^3/µL", null], ["mg/dL", null], ["abc", null], ["103", null], ["", null]]) assert.equal(likelyUnit(t), want, t);
+  assert.equal(readUnit("1043/pL"), "1043/pL");
 });

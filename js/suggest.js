@@ -78,9 +78,12 @@ function judge(row, words, sure, extra) {
   if (!sure && words.some((w) => w.c < SURE)) why.push("Part of this row was hard to read.");
   return why;
 }
-function around(words, page) {
+/** Where words are on their page. parts: each column's stretch, so a picture of the row can leave out the space between. */
+function around(words, page, size) {
   const x = Math.min(...words.map((w) => w.x)), y = Math.min(...words.map((w) => w.y));
-  return { page, x, y, w: Math.max(...words.map((w) => w.x + w.w)) - x, h: Math.max(...words.map((w) => w.y + w.h)) - y };
+  const parts = [], gap = (0.75 * Math.max(...words.map((w) => w.h)) * size.h) / size.w;
+  for (const w of [...words].sort((a, b) => a.x - b.x)) { const last = parts.at(-1), end = w.x + w.w; if (last && w.x - last.x - last.w < gap) last.w = Math.max(last.w, end - last.x); else parts.push({ x: w.x, w: w.w }); }
+  return { page, x, y, w: Math.max(...words.map((w) => w.x + w.w)) - x, h: Math.max(...words.map((w) => w.y + w.h)) - y, parts };
 }
 
 // ------------------------------------------------------------------ the results
@@ -100,7 +103,7 @@ function results(reading, extra) {
       const groups = columns ? columns.map((cols, g) => ({ cols, cells: l.cells.filter((c) => (g === 0 || c.x >= cols[0].x - 0.02) && (g === columns.length - 1 || c.x < columns[g + 1][0].x - 0.02)) })) : [{ cells: l.cells }];
       for (const { cols, cells } of groups) {
         if (!cells.length) continue;
-        const words = cells.flatMap((c) => c.words), all = textOf(words), low = plain(all), missed = () => { if (/\d/.test(all)) left.push({ text: all, at: around(words, index + 1) }); };
+        const words = cells.flatMap((c) => c.words), all = textOf(words), low = plain(all), missed = () => { if (/\d/.test(all)) left.push({ text: all, at: around(words, index + 1, page) }); };
         let parts;
         if (cols) {
           parts = {};
@@ -134,7 +137,7 @@ function results(reading, extra) {
   });
   return { left, rows: rows.map(({ row, words, section: s, page }) => {
     const test = testFor(row.name, row.unit, s, extra)?.id || null, why = judge({ ...row, test }, words, reading.sure, extra);
-    return { ...row, test, clear: !why.length, why, at: around(words, page) };
+    return { ...row, test, clear: !why.length, why, at: around(words, page, reading.pages[page - 1]) };
   }) };
 }
 

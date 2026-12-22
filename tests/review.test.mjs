@@ -43,6 +43,14 @@ test("review", { skip: !bin && "no Chromium test browser found", concurrency: tr
       const r = await run(tt, "add(pdf([...P.REPORT,[40,440,'12,5']])); await opened(); const n=ticks().length, has=/Not understood/.test(text()); go('Add as a row'); await w(50); return [has, ticks().length===n+1]");
       assert.deepEqual(r, [true, true]);
     }),
+    t.test("a badly read unit is offered as a button, and tapping it settles the test too", async (tt) => {
+      const r = await run(tt, "add(pdf(P.REPORT.map(([x,y,s])=>[x,y,s==='10^3/µL'?'1043/uL':s]))); await opened(); const x=rows()[0], unit=()=>x.querySelectorAll('input')[2].value, a=[unit(), /Which test/.test(x.innerText)]; press(x,'10^3'); return [...a, unit(), /Which test/.test(x.innerText), x.querySelector('.tick').getAttribute('aria-pressed')]");
+      assert.deepEqual(r, ["1043/uL", true, "10^3/µL", false, "false"]);
+    }),
+    t.test("on a small phone, all tabs are on one line and row pictures are readable", async (tt) => {
+      const js = await page(tt); await js.size(360, 760); const r = await js(`${SETUP} const tops=new Set([...document.querySelectorAll('.tabs button')].map(x=>x.getBoundingClientRect().top)); add(pdf()); await opened(); await slow(()=>document.querySelector('.strip canvas')); await w(100); const c=document.querySelector('.strip canvas').getBoundingClientRect(); return [tops.size, c.height>=24, document.documentElement.scrollWidth<=360]`);
+      assert.deepEqual(r, [1, true, true]);
+    }),
     t.test("another name than on earlier reports is pointed out", async (tt) => {
       const r = await run(tt, "await demo.keeper.save(r=>{r.items.patients={type:'setting',id:'patients',value:['Mario Rossi'],created:'2026-01-01',changed:'2026-01-01'}}); add(pdf()); await opened(); return /someone else/.test(document.querySelector('.notice').innerText)");
       assert.equal(r, true);

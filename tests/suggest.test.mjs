@@ -69,6 +69,9 @@ test("a scan report and a letter: kind, date and text, and no results", () => {
   const mri = run([[40, 60, "CENTRO DIAGNOSTICO BETA"], [40, 90, "RISONANZA MAGNETICA POLSO DESTRO"], [40, 110, "Data esame: 20/05/2025"], [40, 140, "Non si osservano fratture. Cisti di 4 mm sul versante dorsale."]]); assert.deepEqual([mri.kind, mri.date, mri.rows.length], ["scan", "2025-05-20", 0]); assert.match(mri.text, /Cisti di 4 mm/); assert.deepEqual(mri.left, []);
   const letter = run([[40, 60, "Invented Clinic"], [40, 90, "11 January 2025"], [40, 120, "Dear Dr Example,"], [40, 140, "I reviewed this patient today. Please repeat ferritin in 3 months."]]); assert.deepEqual([letter.kind, letter.date, letter.rows.length], ["letter", "2025-01-11", 0]);
 });
+test("a row's place keeps its columns apart, so the picture can leave out the space between them", () => {
+  const { at } = one(["TSH", "1,82", "mUI/L", "0,27 - 4,20"]); assert.equal(at.parts.length, 4); assert.ok(at.parts.every((q, i, a) => q.w > 0 && (!i || q.x > a[i - 1].x + a[i - 1].w))); assert.ok(Math.abs(at.parts[1].x - 220 / 595) < 0.01);
+});
 test("a line with a number that wasn't understood is always shown", () => {
   const s = run(table([["TSH", "1,82", "mUI/L", "0,27 - 4,20"], ["", "", "", ""], ["12,5", "", "", ""]])); assert.deepEqual(s.left.map((l) => [l.text, l.at.page]), [["12,5", 1]]);
 });

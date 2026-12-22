@@ -6,8 +6,12 @@ import { app } from "./frame.js";
 
 const LONG = 2200;
 const strip = (canvas, at) => {
-  const { width: w, height: h } = canvas, x = Math.max(0, at.x * w - 0.015 * w), y = Math.max(0, (at.y - at.h * 0.5) * h), sw = Math.min(w - x, at.w * w + 0.03 * w), sh = Math.min(h - y, at.h * 2 * h);
-  const c = el("canvas", { role: "img", "aria-label": "This row in the original" }); c.width = Math.max(1, Math.round(sw)); c.height = Math.max(1, Math.round(sh)); c.getContext("2d").drawImage(canvas, x, y, sw, sh, 0, 0, c.width, c.height); return c;
+  const { width: w, height: h } = canvas, y = Math.max(0, (at.y - at.h * 0.5) * h), sh = Math.min(h - y, at.h * 2 * h), pad = 0.008 * w;
+  const parts = (at.parts || [at]).map((q) => { const x = Math.max(0, q.x * w - pad); return { x, w: Math.min(w - x, q.w * w + 2 * pad) }; }), wide = parts.reduce((n, q) => n + q.w, 0) + (parts.length - 1) * pad;
+  const c = el("canvas", { role: "img", "aria-label": "This row in the original" }); c.width = Math.max(1, Math.round(wide)); c.height = Math.max(1, Math.round(sh));
+  const g = c.getContext("2d"); let to = 0; g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  for (const q of parts) { g.drawImage(canvas, q.x, y, q.w, sh, to, 0, q.w, c.height); to += q.w + pad; }
+  return c;
 };
 /**
  * d: an open form with d.review. whole: the box for whole pages, filled when it is first needed.

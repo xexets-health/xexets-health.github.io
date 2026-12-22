@@ -1,7 +1,7 @@
 // Typing records in. Nothing is guessed: whatever could be read two ways is asked, and what looks wrong is said before saving.
 import { el, p, field, form, action, choice, sure, say } from "../ui.js";
 import { readValue, readDate, showDate } from "../values.js";
-import { TESTS, testById, matchTest, plainName, readUnit } from "../catalogue.js";
+import { TESTS, testById, matchTest, plainName, readUnit, isUnit, likelyUnit } from "../catalogue.js";
 import { KINDS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult, localDay, entryById, setText } from "../entries.js";
 import { putItem } from "../records.js";
 import { read, places, FLAGS } from "../views.js";
@@ -104,7 +104,6 @@ function resultsField(d) {
     const name = input("name", "Test", { list: "test-names", autocapitalize: "sentences" }), value = input("raw", "Value", { inputmode: "decimal" }), unit = input("unit", "Unit"), range = input("range", "Range"), note = input("note", "Note");
     note.node.hidden = !x.note;
     // From a document: its picture, why it needs a look, and the user's tick.
-    const said = d.review && x.at ? (x.why || []).filter((w) => !/^(Choose which|“.*two ways)/.test(w)) : [];
     const tick = d.review && x.at && el("button", { type: "button", class: "second tick", onclick: () => { x.checked = !x.checked; mark(); touch(); } });
     const mark = () => { if (tick) { tick.setAttribute("aria-pressed", String(!!x.checked)); tick.textContent = x.checked ? "✓ Checked" : "Matches the original"; } progress(); };
     // The number keyboard has no letters or "<".
@@ -141,6 +140,11 @@ function resultsField(d) {
         const chosen = matchTest(x.name, x.unit, { tests: extra.tests }).test?.id !== t.id;   // not what the name says by itself
         if (chosen || plainName(t.name) !== plainName(x.name)) out.push(el("p", { class: "hint" }, t.name, chosen && [". ", el("button", { type: "button", class: "plain", onclick: () => { x.choosing = true; touch(); check(true); status.querySelector("select").focus(); } }, "Change")]));
       }
+      if (d.review && x.at && x.unit.trim() && !isUnit(x.unit)) {
+        const better = likelyUnit(x.unit);
+        if (better) out.push(el("div", { class: "ask" }, p(`“${x.unit.trim()}” isn't a unit the app knows. Does the original say this?`), el("div", { class: "chips" }, el("button", { type: "button", class: "chip", onclick: () => { x.unit = unit.input.value = better; x.suggested = false; touch(); check(true); value.input.focus(); } }, better))));
+        else if (!t) out.push(el("p", { class: "warn" }, `The app doesn't know the unit “${x.unit.trim()}”.`));
+      }
       if (v?.kind === "ask") out.push(el("div", { class: "ask" }, el("p", {}, `How should “${x.raw.trim()}” be read?`), el("div", { class: "chips" }, v.options.map((o) => el("button", { type: "button", class: "chip", onclick: () => { x.decimal = [".", ","].find((s) => readValue(x.raw, { decimal: s }).number === o); touch(); check(true); unit.input.focus(); } }, String(o))))));
       else if (v?.kind === "number") { const y = read({ ...x, entry: "", test: "" }), sure = y.range && !y.value.sign; out.push(el("p", { class: "hint" }, `Read as ${y.value.sign}${y.value.number}${x.unit.trim() ? ` ${x.unit.trim()}` : ""}${y.flag ? `, ${FLAGS[y.flag].toLowerCase()}` : sure ? ", in range" : ""}`)); }
       else if (v) out.push(el("p", { class: "hint" }, "Kept as text."));
@@ -152,6 +156,7 @@ function resultsField(d) {
     const warningsFor = (x, t) => { let date = ""; try { date = d.date.trim() ? readDate(d.date, new Date()) : localDay(records().items[d.id]?.created || new Date()); } catch { /* said when saving */ } return checkResult(records(), { ...x, test: t?.id || `test:${plainName(x.name)}`, entry: d.id, date }); };
     const extraNote = el("button", { type: "button", class: "plain", onclick: () => { note.node.hidden = false; extraNote.hidden = true; note.input.focus(); } }, "Add a note");
     extraNote.hidden = !!x.note;
+    const live = test() ? warningsFor(x, test()).map((w) => w.text) : [], said = d.review && x.at ? (x.why || []).filter((w) => !live.includes(w) && !/^(Choose which|“.*two ways|The app doesn't know)/.test(w)) : [];
     const node = el("fieldset", { class: "result" }, el("legend", { class: "unseen" }), tick && el("div", { class: "strip", "data-row": x.id }), el("div", { class: "cells" }, name.node, value.node, unit.node, range.node), note.node, status, said.length > 0 && el("div", { class: "warn why" }, said.map((w) => p(w))), tick,
       el("div", { class: "row-ends" }, extraNote, el("button", { type: "button", class: "plain", onclick: () => { const i = d.results.indexOf(x); d.results.splice(i, 1); node.remove(); if (!d.results.length || !isBlank(d.results.at(-1))) { d.results.push(emptyRow()); box.append(row(d.results.at(-1))); } numbers(); progress(); touch(); (box.children[Math.min(i, box.children.length - 1)].querySelector("input")).focus(); } }, "Remove", el("span", { class: "unseen" }))));
     node.recheck = () => check(true); node.number = () => { node.querySelector("legend").textContent = `Result ${n()}`; node.querySelector(".row-ends > :last-child .unseen").textContent = ` result ${n()}`; };
@@ -269,8 +274,8 @@ function reviewNotice(d) {
     v.patient && p(`Name on the document: ${v.patient}.`, before.length > 0 && !before.some((x) => samePerson(x, v.patient)) && el("strong", {}, " This isn't the name on earlier reports. Is it someone else's?")),
     !v.dated && p("No certain date was found. Type it, or leave it empty to use the day the document was added."), v.there > 0 && p(`${v.there} ${v.there === 1 ? "result is" : "results are"} already in this record and left out here.`));
 }
-function saveChecked(r, draft) {
-  const v = draft.review;
+function saveChecked(r, typed) {
+  const draft = { ...typed, results: typed.results.map((x) => (x.at ? { ...x, at: (({ parts, ...at }) => at)(x.at) } : x)) }, v = draft.review;   // the columns are only for the picture
   if (draft.from) settle(r, draft, { text: v?.text }); else { saveEntry(r, draft, draft.seen); if (v?.text && draft.files.some((x) => x.id === v.files[0])) setText(r, v.files[0], draft.id, v.text); }
   const known = r.items.patients?.value || [];
   if (v?.patient && !known.some((x) => samePerson(x, v.patient))) putItem(r, { type: "setting", id: "patients", value: [...known, v.patient] });
