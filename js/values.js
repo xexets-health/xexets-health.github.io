@@ -8,10 +8,14 @@ const NUMBER = String.raw`[-+]?\d[\d.,' ]*`;
 
 /** Splits a mark off either end: "5,2 *", "H 5,2". A word alone, such as "alto", is the result itself. */
 function splitMark(text) {
+  const [t, mark] = oneMark(text), [rest, other] = mark ? oneMark(t) : [t, ""];   // "182 H*" has two
+  return other ? [rest, mark === "marked" ? other : mark] : [t, mark];
+}
+function oneMark(text) {
   const t = text.trim();
   // A letter or word counts as a mark only straight after a number: "tipo L" is text.
-  const end = t.match(/^(.*\d)\s*(\(?(?:HH?|LL?|alto|basso|high|low)\)?)$/i) || t.match(/^(.*[^\s*↑↓(])\s*(\*+|\(\*\)|\(?(?:↑+|↓+)\)?)$/);
-  const start = t.match(/^(\*+|↑+|↓+|(?:HH?|LL?)(?=\s))\s*(\S.*)$/i);
+  const end = t.match(/^(.*\d)\s*(\(?(?:HH?|LL?|[Aa]lto|[Bb]asso|[Hh]igh|[Ll]ow|ALTO|BASSO|HIGH|LOW)\)?)$/) || t.match(/^(.*[^\s*↑↓(])\s*(\*+|\(\*\)|\(?(?:↑+|↓+)\)?)$/);
+  const start = t.match(/^(\*+|↑+|↓+|(?:HH?|LL?)(?=\s))\s*(\S.*)$/);
   if (end) return [end[1].trim(), markOf(end[2])];
   if (start && markOf(start[1]) && (/^[<>≤≥=\d+\-−]/.test(start[2]) || /[*↑↓]/.test(start[1]))) return [start[2].trim(), markOf(start[1])];
   return [t, ""];
@@ -20,7 +24,7 @@ function splitMark(text) {
 /** The possible readings of a plain number: none, one, or two when a separator could mean either thing. */
 function readings(raw, decimal) {
   const t = raw.replace(/[\u00a0\u202f\u2009]/g, " ").replace(/\u2212/g, "-").trim(), m = t.match(/^([-+]?)([0-9][0-9., ]*)$/);
-  if (!m || /[., ]$/.test(m[2])) return [];
+  if (!m || /[., ]$/.test(m[2]) || /^\+\d$/.test(t)) return [];   // "+1" on a urine test is a grade
   const sign = m[1] === "-" ? -1 : 1, grouped = (s, sep) => { const g = s.split(sep); return g.length > 1 && /^[1-9]\d{0,2}$/.test(g[0]) && g.slice(1).every((x) => /^\d{3}$/.test(x)); };
   let body = m[2];
   if (body.includes(" ")) {   // spaces may only separate thousands
@@ -88,7 +92,7 @@ const monthNumber = (w) => { const x = w.toLowerCase().replace(/\.$/, ""), i = M
 const two = (n) => String(n).padStart(2, "0");
 
 /** Day first, as both countries write it. Years and months alone are allowed. */
-export function readDate(text, now = new Date()) {
+export function readDate(text, now = new Date(), { future = false } = {}) {
   const t = String(text).trim().replace(/\s+/g, " "); let y, m, d, x;
   if ((x = t.match(/^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?$/))) [, y, m, d] = x;
   else if ((x = t.match(/^(\d{1,2})([/.-])(\d{1,2})\2(\d{4}|\d{2})$/))) [, d, , m, y] = x;
@@ -97,12 +101,12 @@ export function readDate(text, now = new Date()) {
   else throw new DateError("Write the date as day/month/year, for example 3/2/2024. A year or month alone is fine too.");
   const shortYear = String(y).length === 2;
   [y, m, d] = [y, m, d].map((v) => (v === undefined ? null : Number(v)));
-  if (shortYear) { y += 2000; if (y > now.getFullYear()) y -= 100; }
+  if (shortYear) { y += 2000; if (y > now.getFullYear()) throw new DateError(`Write the year in full, for example ${y} or ${y - 100}.`); }
   if (m !== null && !(m >= 1 && m <= 12)) throw new DateError("That month doesn't exist. Dates are day first: 3/2/2024 is 3 February.");
   if (d !== null && !(d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate())) throw new DateError("That day doesn't exist.");
   if (y < 1900) throw new DateError("That year is too long ago.");
   const date = [y, m && two(m), d && two(d)].filter(Boolean).join("-"), today = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
-  if (date > today.slice(0, date.length)) throw new DateError("That date is in the future.");
+  if (!future && date > today.slice(0, date.length)) throw new DateError("That date is in the future.");
   return date;
 }
 const SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

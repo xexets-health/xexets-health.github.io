@@ -375,6 +375,9 @@ async function run() {
   }
   guard.allows = (locked) => locked !== keeper.unlocked;   // lock screens only while locked, the rest only while unlocked
   keeper.draft = unfinished;
+  guard.stale = refresh;
+  // Holding Return must not press one button after another.
+  addEventListener("keydown", (e) => { if (e.repeat && e.key === "Enter" && e.target.tagName !== "TEXTAREA") { e.preventDefault(); e.stopPropagation(); } }, true);
   Object.assign(app, { keeper, device, notices, trouble: troubleScreen, settings });
   matchMedia("(min-width: 56.25rem)").addEventListener("change", () => refresh({ force: true }));
   const away = () => { cover(true); keeper.session.hidden(); if (keeper.unlocked) keeper.saveDraft().catch(() => {}); };

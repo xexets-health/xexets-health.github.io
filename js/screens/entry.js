@@ -17,7 +17,7 @@ function filePage(f) {
     const box = el("div", { class: "viewer" }, p("Opening…")), { turn } = guard;
     (async () => {
       let bytes;
-      try { bytes = await app.keeper.openFile(f); if (turn !== guard.turn || !box.isConnected) return void bytes.fill(0); const v = await view(bytes, f); if (turn !== guard.turn || !box.isConnected) return void v.close(); box.replaceChildren(v.node); onLeave(v.close); }
+      try { bytes = await app.keeper.openFile(f); if (turn !== guard.turn || !box.isConnected) return void bytes.fill(0); const v = await view(bytes, f, () => turn === guard.turn && box.isConnected); if (turn !== guard.turn || !box.isConnected) return void v.close(); box.replaceChildren(v.node); onLeave(v.close); }
       catch (e) { if (turn === guard.turn && box.isConnected) box.replaceChildren(el("p", { class: "error", role: "alert" }, e.message)); }
     })();
     return { title: f.name, body: box };

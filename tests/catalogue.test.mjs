@@ -8,7 +8,7 @@ test("English and Italian names, and abbreviations, are one test", () => {
   for (const [want, ...names] of [["haemoglobin", "Emoglobina", "Haemoglobin", "Hemoglobin", "Hb", "HGB", " EMOGLOBINA ", "Emoglobina (HGB)"], ["hba1c", "Emoglobina glicata", "HbA1c", "Hb A1c", "Emoglobina glicosilata"], ["ggt", "Gamma GT", "γ-GT", "GGT", "gamma-glutamiltransferasi"],
     ["vitamin-d", "Vitamina D", "25-OH Vitamina D", "Vitamin D (25-OH)", "25-idrossivitamina D"], ["total-cholesterol", "Colesterolo totale", "Cholesterol", "Colesterolo"], ["hdl", "HDL", "Colesterolo HDL", "HDL cholesterol"], ["ldl", "LDL", "Colesterolo LDL"],
     ["alt", "ALT", "GPT", "ALT (GPT)", "Alanina aminotransferasi"], ["ast", "AST", "GOT", "AST (GOT)"], ["tsh", "TSH", "Tireotropina"], ["ft4", "FT4", "T4 libero", "Free T4", "Tiroxina libera"], ["platelets", "Piastrine", "PLT", "Platelets"], ["esr", "VES", "ESR"], ["crp", "PCR", "Proteina C reattiva", "CRP"], ["psa", "PSA", "PSA totale"], ["iron", "Sideremia", "Ferro", "Iron"], ["glucose", "Glicemia"], ["pulse", "Frequenza cardiaca"]])
-    for (const n of names) assert.equal(id(n), want, n);
+    for (const n of names) assert.equal(id(n, want === "haemoglobin" ? "g/dL" : ""), want, n);
 });
 test("similar tests stay apart, and nothing is matched by likeness", () => {
   assert.equal(id("Testosterone libero"), "free-testosterone"); assert.equal(id("Testosterone totale"), "testosterone"); assert.deepEqual(id("Azotemia", "mg/dL"), ["bun", "urea"]); assert.equal(id("Azotemia", "mmol/L"), "urea"); assert.equal(id("Attività protrombinica", "%"), null); assert.equal(convert("egfr", 90, "mL/min", "mL/min/1.73m²"), null); assert.equal(id("BUN"), "bun"); assert.equal(id("1,25-OH Vitamina D"), null); assert.equal(id("PSA libero"), "free-psa");
@@ -21,8 +21,8 @@ test("a name with two meanings is settled by its unit, or asked about", () => {
 });
 test("the user's own tests and remembered names", () => {
   const extra = { tests: [{ id: "abc", name: "Zonulina", group: "Other" }], names: { [plainName("Creatinina")]: "creatinine", [plainName("Crea")]: "creatinine", [plainName("Gone")]: "deleted" } };
-  assert.equal(id("zonulina", "", extra), "abc"); assert.equal(id("Creatinina", "", extra), "creatinine"); assert.equal(id("CREA", "", extra), "creatinine"); assert.equal(id("Gone", "", extra), null);
-  assert.deepEqual(id("Creatinina", "g/L", extra), ["creatinine", "urine-creatinine"]);   // the unit doesn't fit what was remembered
+  assert.equal(id("zonulina", "", extra), "abc"); assert.deepEqual(id("Creatinina", "", extra), ["creatinine", "urine-creatinine"]); assert.equal(id("CREA", "", extra), "creatinine"); assert.equal(id("Gone", "", extra), null);
+  assert.equal(id("Creatinina", "g/L", extra), "urine-creatinine");   // only one of the two is given in g/L
   assert.equal(testById("abc", extra).name, "Zonulina"); assert.equal(testById("tsh").name, "TSH"); assert.equal(testById("nope"), null);
 });
 test("no name belongs to two tests unless listed as shared", () => {

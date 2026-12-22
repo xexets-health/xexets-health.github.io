@@ -56,4 +56,4 @@ export function refresh({ force = false } = {}) {
 /** After locking nothing about the records may stay in memory here either. */
 export function reset() { section = "overview"; trail = []; live = false; seen = ""; fromSide = false; for (const k of Object.keys(listTop)) delete listTop[k]; for (const s of Object.values(sections)) s.reset?.(); }
 /** Runs a change, then draws the page again in place. */
-export async function change(work) { const { turn } = guard; await app.keeper.save(work); if (turn === guard.turn) paint({ top: spot(), quiet: true }); }
+export async function change(work) { const { turn, shown } = guard; await app.keeper.save(work); if (turn !== guard.turn) return; if (shown !== guard.shown) refresh(); else paint({ top: spot(), quiet: true }); }

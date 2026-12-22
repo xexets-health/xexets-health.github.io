@@ -74,7 +74,7 @@ test("settings and own tests changed on two devices: the later one, no second ve
 test("notes written before this version", () => {
   const r = emptyRecords(); putItem(r, { type: "note", id: "n1", text: "Knee pain\nafter walks" }, "2026-03-05T12:00:00.000Z");
   const [e] = E.entries(r); assert.deepEqual([e.kind, e.date, E.titleOf(e), e.labels, e.files], ["note", "2026-03-05", "Knee pain", [], []]);
-  const d = E.editable(r, "n1"); assert.equal(d.title, "Knee pain"); save(r, { ...d, labels: ["knee"] }, d.seen); assert.equal(r.items.n1.type, "entry"); assert.equal(r.items.n1.created, "2026-03-05T12:00:00.000Z"); assert.equal(live(r, "note").length, 0);
+  const d = E.editable(r, "n1"); assert.equal(d.title, ""); save(r, { ...d, labels: ["knee"] }, d.seen); assert.equal(r.items.n1.type, "entry"); assert.equal(r.items.n1.created, "2026-03-05T12:00:00.000Z"); assert.equal(live(r, "note").length, 0);
 });
 test("titles", () => {
   const long = "word ".repeat(40); assert.ok(E.titleOf({ kind: "note", text: long }).length <= 61); assert.equal(E.titleOf({ kind: "note", text: "" }), "Note"); assert.equal(E.titleOf({ kind: "visit", place: "Clinic", person: "Dr Rossi" }), "Visit, Dr Rossi"); assert.equal(E.titleOf({ kind: "visit", title: "Mine" }), "Mine");

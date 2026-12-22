@@ -25,6 +25,7 @@ async function page(t, path = "/?demo=records") {
   const js = async (code) => { const { result: r } = await cmd("Runtime.evaluate", { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result.value; };
   Object.assign(js, {
     size: (width, height = 800) => cmd("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }),
+    click: async (x, y) => { for (const type of ["mousePressed", "mouseReleased"]) await cmd("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); },
     type: (text) => cmd("Input.insertText", { text }),
     key: async (key, n = 1) => { const k = { Enter: [13, "\r"], Tab: [9, ""], Escape: [27, ""], ",": [188, ","], Backspace: [8, ""] }[key]; for (; n; n--) for (const type of ["keyDown", "keyUp"]) await cmd("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: k[0], ...(k[1] && type === "keyDown" ? { text: k[1] } : {}) }); },
   });
@@ -138,17 +139,17 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
     }),
     t.test("a number that can be read two ways can't be saved until it is settled", async (t) => {
       const js = await page(t);
-      const r = await js("go('Add'); go('Blood test'); fill('Date','1/12/2026'); fill('Test','Ferritina'); fill('Value','1.234'); fill('Unit','ng/mL'); send(); await w(100); const a=[h(), /1.234 or 1234/.test(document.querySelector('form .error').textContent)]; go('1234'); const s=document.querySelector('.status').innerText; send(); await w(200); if (h()==='New blood test') send(); await until(()=>h()==='Blood test'); const x=all('result').find(x=>x.raw==='1.234'); return [a, s.includes('1234'), x.decimal]");
+      const r = await js("go('Add'); go('Blood test'); fill('Date','1/12/2026'); fill('Test','Ferritina'); fill('Value','1.234'); fill('Unit','ng/mL'); send(); await w(100); const a=[h(), /1.234 or 1234/.test(document.querySelector('form .error').textContent)]; go('1234'); const s=document.querySelector('.status').innerText; send(); await w(800); if (h()==='New blood test') send(); await until(()=>h()==='Blood test'); const x=all('result').find(x=>x.raw==='1.234'); return [a, s.includes('1234'), x.decimal]");
       assert.deepEqual(r, [["New blood test", true], true, ","]);
     }),
     t.test("an unusual value needs a second press, and changing something asks again", async (t) => {
       const js = await page(t), start = "go('Add'); go('Blood test'); fill('Date','1/12/2026'); fill('Test','Emoglobina'); fill('Value','142'); fill('Unit','g/dL'); fill('Range','13,0 - 17,5'); const n=all('result').length;";
-      assert.deepEqual(await js(`${start} send(); await w(150); const a=[h(), all('result').length-n, /very far/.test(document.querySelector('.warnings').innerText), !!b('Save anyway')]; fill('Value','143'); send(); await w(150); a.push(h(), all('result').length-n); send(); await until(()=>h()==='Blood test'); return [...a, all('result').length-n]`), ["New blood test", 0, true, true, "New blood test", 0, 1]);
+      assert.deepEqual(await js(`${start} send(); await w(150); const a=[h(), all('result').length-n, /very far/.test(document.querySelector('.warnings').innerText), !!b('Save anyway')]; fill('Value','143'); send(); await w(800); a.push(h(), all('result').length-n); send(); await until(()=>h()==='Blood test'); return [...a, all('result').length-n]`), ["New blood test", 0, true, true, "New blood test", 0, 1]);
     }),
-    t.test("a name with two meanings asks once and is remembered; an unknown one can become your own", async (t) => {
+    t.test("a name with two meanings is asked every time; an unknown one can become your own", async (t) => {
       const js = await page(t);
-      const r = await js("go('Add'); go('Blood test'); fill('Date','1/12/2026'); fill('Test','Creatinina'); fill('Value','0,9'); send(); await w(100); const a=/choose which test/.test(document.querySelector('form .error').textContent); fill('Which test','creatinine'); fill('Test','Zonulina',1); fill('Value','3',1); fill('Which test','own'); send(); await w(150); if(/^New/.test(h())) send(); await until(()=>h()==='Blood test'); go('Add'); go('Blood test'); fill('Test','Creatinina'); fill('Value','1'); fill('Test','Zonulina',1); return [a, all('result').filter(x=>['0,9','3'].includes(x.raw)).map(x=>x.test).sort(), document.querySelectorAll('.status select').length]");
-      assert.deepEqual(r, [true, ["creatinine", "test:zonulina"], 0]);
+      const r = await js("go('Add'); go('Blood test'); fill('Date','1/12/2026'); fill('Test','Creatinina'); fill('Value','0,9'); send(); await w(100); const a=/choose which test/.test(document.querySelector('form .error').textContent); fill('Which test','creatinine'); fill('Test','Zonulina',1); fill('Value','3',1); fill('Which test','own'); send(); await w(800); if(/^New/.test(h())) send(); await until(()=>h()==='Blood test'); go('Add'); go('Blood test'); fill('Test','Creatinina'); fill('Value','1'); fill('Test','Zonulina',1); const asked=/as last time/.test(document.querySelector('.status').innerText); return [a, asked, all('result').filter(x=>['0,9','3'].includes(x.raw)).map(x=>x.test).sort(), document.querySelectorAll('.status select').length]");
+      assert.deepEqual(r, [true, true, ["creatinine", "test:zonulina"], 1]);
     }),
     t.test("same tests as last time: names and units, never values or ranges", async (t) => {
       const js = await page(t);
@@ -201,7 +202,7 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
     }),
     t.test("results whose report is gone are shown, and can get a report again", async (t) => {
       const js = await page(t);
-      const r = await js("await demo.keeper.save(r=>{r.items.lab1={id:'lab1',deleted:true,changed:new Date().toISOString()}}); go('Timeline'); go('Overview'); go('7 results have no report'); go('Make a report'); fill('Date','14/3/2023'); send(); await w(200); if (/^New|^Edit/.test(h())) send(); await until(()=>!/^New|^Edit/.test(h())); return [rec().items.lab1.date, all('result').filter(x=>x.entry==='lab1').length]");
+      const r = await js("await demo.keeper.save(r=>{r.items.lab1={id:'lab1',deleted:true,changed:new Date().toISOString()}}); go('Timeline'); go('Overview'); go('7 results have no report'); go('Make a report'); fill('Date','14/3/2023'); send(); await w(800); if (/^New|^Edit/.test(h())) send(); await until(()=>!/^New|^Edit/.test(h())); return [rec().items.lab1.date, all('result').filter(x=>x.entry==='lab1').length]");
       assert.deepEqual(r, ["2023-03-14", 7]);
     }),
     t.test("tags can be renamed and removed in Settings", async (t) => {
@@ -212,6 +213,53 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
       const js = await page(t); await js.size(390, 500);
       const other = "const {Keeper}=await import('/js/keeper.js'),{memoryLocal}=await import('/js/local.js'),{putItem}=await import('/js/records.js'); const k=new Keeper({drive:demo.drive,local:memoryLocal(),passkeys:{}}); await k.start(); await k.unlockPassword('demo-lantern-orbit-kiosk'); await k.save(r=>{putItem(r,{type:'note',text:'From the Mac'})}); await k.lock();";
       assert.deepEqual(await js(`go('Timeline'); scrollTo(0,200); await w(30); const y=scrollY; ${other} dispatchEvent(new Event('online')); await until(()=>text().includes('From the Mac')); const a=Math.abs(scrollY-y)<2; fill('Search','from'); find('Search').focus(); dispatchEvent(new Event('online')); await w(400); return [a, find('Search').value, document.activeElement===find('Search')]`), [true, "from", true]);
+    }),
+    t.test("a slow action that finishes later never replaces the form being typed in", async (t) => {
+      const js = await page(t);
+      assert.deepEqual(await js("go('Tests'); go('Glucose'); const free=hold(); go('Pin'); await w(50); note(); fill('Note','precious'); free(); await until(()=>rec().items['pin:glucose']?.value); await w(300); return [h(), find('Note').value]"), ["New note", "precious"]);
+      assert.deepEqual(await js("go('Cancel'); go('Discard'); await until(()=>h()!=='New note' && h()!=='Leave without saving?'); go('Timeline'); go('Tetanus'); const free=hold(); go('Delete'); go('Delete'); await w(50); note(); fill('Note','again'); free(); await until(()=>rec().items.vacc1.deleted); await w(300); return [h(), find('Note').value]"), ["New note", "again"]);
+    }),
+    t.test("nothing on the form can be used while it is being saved", async (t) => {
+      const js = await page(t);
+      assert.deepEqual(await js("note(); fill('Note','one'); const free=hold(); send(); await w(50); const r=[!!b('Cancel').closest('[inert]')]; free(); await until(()=>h()==='one'); r.push(!!document.querySelector('[inert]')); return r"), [true, false]);
+    }),
+    t.test("an attachment is never dropped in silence", async (t) => {
+      const js = await page(t);
+      await js("globalThis.attach=(...l)=>{const d=new DataTransfer(); for (const [n,x] of l) d.items.add(new File([x],n)); const i=globalThis.input||document.querySelector('input[type=file]'); i.files=d.files; i.dispatchEvent(new Event('change',{bubbles:true}))}; globalThis.sent=()=>until(()=>!/Sending|Waiting/.test(text()))");
+      assert.deepEqual(await js("note(); fill('Note','kept'); let free=hold(); attach(['a.pdf',demo.samplePdf('x')]); await w(80); go('Cancel'); go('Keep writing'); const a=text().includes('a.pdf'); send(); await w(50); const e=document.querySelector('form .error').textContent; free(); await sent(); send(); await until(()=>h()==='kept'); return [a, /still being sent/.test(e), all('entry').find(x=>x.text==='kept').files.length]"), [true, true, 1]);
+      assert.match(await js("note(); fill('Note','locked'); const free=hold(); attach(['slow.pdf',demo.samplePdf('x')]); await w(80); const l=demo.keeper.lock(); demo.drive.hold=null; free(); await l; await unlock(); await until(()=>h()==='New note'); return text()"), /“slow\.pdf” wasn't added/);
+      assert.match(await js("globalThis.input=document.querySelector('input[type=file]'); input.click=()=>{}; go('Attach'); await demo.keeper.lock(); await until(()=>document.querySelector('form')); const n=[...demo.drive.files.keys()].length; attach(['late.pdf',demo.samplePdf('x')]); await w(300); const same=n===[...demo.drive.files.keys()].length; await unlock(); await until(()=>h()==='New note'); return same+text()"), /^true[^]*locked while you were choosing/);
+    }),
+    t.test("changing the unit matches the test again", async (t) => {
+      const js = await page(t);
+      const r = await js("go('Add'); go('Blood test'); fill('Date','1/12/2026'); fill('Test','Neutrofili'); fill('Value','55'); fill('Unit','%'); send(); await until(()=>h()==='Blood test'); const id=all('result').find(x=>x.raw==='55'); go('Edit'); fill('Value','3,1'); fill('Unit','10^9/L'); send(); await w(800); if(/^Edit/.test(h())) send(); await until(()=>h()==='Blood test'); return [id.test, rec().items[id.id].test]");
+      assert.notEqual(r[0], r[1]); assert.match(r[0], /neutrophils/); assert.match(r[1], /neutrophils/);
+    }),
+    t.test("the answer to which test it is can be changed, and the new one is remembered", async (t) => {
+      const js = await page(t), base = "go('Add'); go('Blood test'); fill('Date','1/12/2026'); fill('Test','Esame strano'); fill('Value','0,9');";
+      const r = await js(`${base} fill('Which test','tsh'); go('Change'); fill('Which test','ferritin'); send(); await w(800); if(/^New/.test(h())) send(); await until(()=>h()==='Blood test'); const a=all('result').find(x=>x.raw==='0,9').test; ${base} return [a, /Ferritin\\. Change/.test(document.querySelector('.status').innerText)]`);
+      assert.deepEqual(r, ["ferritin", true]);
+    }),
+    t.test("holding Return can't confirm a warning or a deletion", async (t) => {
+      const js = await page(t);
+      const hold = "const down=(repeat)=>{const e=new KeyboardEvent('keydown',{key:'Enter',repeat,bubbles:true,cancelable:true}); return document.activeElement.dispatchEvent(e)};";
+      assert.deepEqual(await js(`go('Timeline'); go('Tetanus'); go('Delete'); const f=document.activeElement.textContent; ${hold} return [f, down(true), down(false)]`), ["Keep it", false, true]);
+      assert.equal(await js("go('Add'); go('Blood test'); fill('Date','1/12/2026'); fill('Test','Emoglobina'); fill('Value','142'); fill('Unit','g/dL'); fill('Range','13,0 - 17,5'); send(); await w(60); send(); await w(200); return h()"), "New blood test");
+    }),
+    t.test("the first click on a choice counts, straight after typing", async (t) => {
+      const js = await page(t);
+      const at = await js("go('Add'); go('Blood test'); fill('Date','1/12/2026'); fill('Test','Ferritina'); find('Value').focus(); return 0"); await js.type("1.234");
+      const [x, y] = await js("const e=b('1234'); e.scrollIntoView({block:'center'}); const r=e.getBoundingClientRect(); return [r.x+r.width/2, r.y+r.height/2]"); await js.click(x, y);
+      assert.equal(at, 0); assert.match(await js("await w(100); return document.querySelector('.status').innerText"), /Read as 1234/);
+    }),
+    t.test("scrolling fast through a long PDF leaves every page readable", async (t) => {
+      const js = await page(t); await js.size(390, 600);
+      const r = await js("note(); fill('Note','long'); const d=new DataTransfer(); d.items.add(new File([demo.samplePdf(...Array.from({length:14},(_, i)=>'Page '+i+') Tj ET '+'0 0 m 595 842 l S 9 0 m 300 842 l S '.repeat(7000)+'BT /F1 24 Tf 60 600 Td (end'))],'long.pdf')); const i=document.querySelector('input[type=file]'); i.files=d.files; i.dispatchEvent(new Event('change',{bubbles:true})); await until(()=>text().includes('long.pdf')&&!/Sending|Waiting/.test(text())); send(); await until(()=>h()==='long'); go('long.pdf'); await until(()=>document.querySelectorAll('canvas').length===14); for (let k=0;k<30;k++) { scrollTo(0, k%2 ? 0 : 6000*(k%3)); await w(25); } scrollTo(0,0); await until(()=>document.querySelector('canvas').dataset.drawn); return [document.querySelectorAll('canvas').length, text().includes('be shown')]");
+      assert.deepEqual(r, [14, false]);
+    }),
+    t.test("an automatic title follows what it was made from; your own title stays", async (t) => {
+      const js = await page(t);
+      assert.deepEqual(await js("b('Latest blood test').click(); go('Edit'); const e=find('Title').value; fill('Lab','Clinica Beta'); send(); await until(()=>!/^Edit/.test(h())); const a=h(); go('Edit'); fill('Title','Mine'); fill('Lab','Other'); send(); await until(()=>!/^Edit/.test(h())); return [e, a, h()]"), ["", "Blood test, Clinica Beta", "Mine"]);
     }),
     t.test("a failed sign-out still leads to the lock screen", async (t) => {
       const js = await page(t);

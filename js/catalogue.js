@@ -105,6 +105,8 @@ export const TESTS = [
   ...T("Urine", "urine", [
     ["urine-creatinine", "Creatinine, urine", "Creatinine|Creatinina|Urine creatinine|Creatinina urinaria|Creatininuria", { "mg/dL": 1, "g/L": 0.01, "mmol/L": 0.0884 }],
     ["urine-albumin", "Albumin, urine", "Albumin|Albumina|Urine albumin|Microalbumin|Microalbuminuria|Albuminuria|Albumina urinaria", { "mg/L": 1 }], ["acr", "Albumin/creatinine ratio", "ACR|Rapporto albumina/creatinina", { "mg/g": 1, "mg/mmol": 0.1131 }],
+    ["urine-haemoglobin", "Haemoglobin, urine", "Haemoglobin|Hemoglobin|Emoglobina|Urine haemoglobin|Emoglobina urine|Emoglobinuria", { "mg/dL": 1 }], ["urine-white-cells", "White blood cells, urine", "White blood cells|White cells|WBC|Leucocytes|Leukocytes|Leucociti|Globuli bianchi|Urine leucocytes|Leucociti urine|Leukocyte esterase|Esterasi leucocitaria", { "/µL": 1 }],
+    ["urine-red-cells", "Red blood cells, urine", "Red blood cells|Red cells|RBC|Erythrocytes|Eritrociti|Globuli rossi|Emazie|Emazie urine|Eritrociti urine", { "/µL": 1 }], ["urine-bilirubin", "Bilirubin, urine", "Bilirubin|Bilirubina|Urine bilirubin|Bilirubina urine", { "mg/dL": 1 }],
     ["urine-ph", "pH, urine", "pH|pH urine|pH urinario|Urine pH", RATIO], ["urine-gravity", "Specific gravity, urine", "Specific gravity|Peso specifico|Densità urine", RATIO],
     ["urine-glucose", "Glucose, urine", "Glucose|Glucosio|Urine glucose|Glucosio urine|Glicosuria", { "mg/dL": 1, "mmol/L": 0.05551 }], ["urine-protein", "Protein, urine", "Protein|Proteine|Urine protein|Proteine urine|Proteinuria", { "mg/dL": 1, "mg/L": 10 }],
   ]),
@@ -119,7 +121,8 @@ const GREEK = { "α": "alpha", "β": "beta", "γ": "gamma" };
 /** Case, accents, spaces and punctuation don't matter. "%" and "#" do: they tell a share from a count. */
 export const plainName = (s) => String(s).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[αβγ]/g, (c) => GREEK[c]).replaceAll("%", "pct").replaceAll("#", "abs").replace(/[^\p{L}\p{N}]/gu, "");
 /** Names that really do mean two things. Any other repeat is a mistake, and a test catches it. */
-export const SHARED = new Set(["Azotemia", "Creatinine", "Creatinina", "Albumin", "Albumina", "Glucose", "Glucosio", "Testosterone", "Neutrophils", "Neutrofili", "Granulociti neutrofili", "NEUT", "Lymphocytes", "Linfociti", "LYMPH", "Monocytes", "Monociti", "MONO", "Eosinophils", "Eosinofili", "Granulociti eosinofili", "EOS", "Basophils", "Basofili", "Granulociti basofili", "BASO"].map(plainName));
+export const SHARED = new Set(["Azotemia", "Creatinine", "Creatinina", "Albumin", "Albumina", "Glucose", "Glucosio", "Testosterone", "Neutrophils", "Neutrofili", "Granulociti neutrofili", "NEUT", "Lymphocytes", "Linfociti", "LYMPH", "Monocytes", "Monociti", "MONO", "Eosinophils", "Eosinofili", "Granulociti eosinofili", "EOS", "Basophils", "Basofili", "Granulociti basofili", "BASO",
+  "Haemoglobin", "Hemoglobin", "Emoglobina", "White blood cells", "White cells", "WBC", "Leucocytes", "Leukocytes", "Leucociti", "Globuli bianchi", "Red blood cells", "Red cells", "RBC", "Erythrocytes", "Eritrociti", "Globuli rossi", "Emazie", "Bilirubin", "Bilirubina"].map(plainName));
 
 const byName = new Map(), byId = new Map(TESTS.map((t) => [t.id, t]));
 for (const t of TESTS) for (const n of new Set([t.name, ...t.names].map(plainName))) byName.set(n, [...(byName.get(n) || []), t]);
@@ -133,16 +136,17 @@ function lookUp(name, extra) {
   if (!n) return [];
   return [...(byName.get(n) || []), ...(extra?.tests || []).filter((t) => plainName(t.name) === n)];
 }
-/** { test }, { options } when the name means several tests, or { test: null }. Never the nearest guess. */
+/** { test }, { options, usual } when the name means several tests, or { test: null }. Never the nearest guess. */
 export function matchTest(name, unit = "", extra) {
   let found = lookUp(name, extra);
   // "Emoglobina (HGB)": both parts must mean the same test.
   const parts = !found.length && String(name).match(/^(.+?)\s*[([](.+)[)\]]\s*$/);
   if (parts) { const a = lookUp(parts[1], extra), b = lookUp(parts[2], extra); found = a.filter((t) => b.includes(t)); }
   const known = extra?.names?.[plainName(name)], kept = known && testById(known, extra);
-  if (kept && (!unit || fits(kept, unit) || !found.some((t) => t !== kept && fits(t, unit)))) return { test: kept };
-  if (found.length > 1 && unit) { const some = found.filter((t) => fits(t, unit)); if (some.length === 1 && !kept) return { test: some[0] }; }
-  return found.length > 1 ? { options: found } : { test: found[0] || null };
+  // What was chosen last time settles an unknown name, but not one that really has two meanings: the next report may mean the other.
+  if (kept && !(found.length > 1 && found.includes(kept)) && (!unit || fits(kept, unit) || !found.some((t) => t !== kept && fits(t, unit)))) return { test: kept };
+  if (found.length > 1 && unit) { const some = found.filter((t) => fits(t, unit)); if (some.length === 1) return { test: some[0] }; }
+  return found.length > 1 ? { options: found, ...(kept && { usual: known }) } : { test: found[0] || null };
 }
 
 const UNITS = ["mg/dL", "g/dL", "g/L", "mg/L", "µg/dL", "µg/L", "ng/mL", "ng/dL", "ng/L", "pg/mL", "pg", "mmol/L", "µmol/L", "nmol/L", "pmol/L", "mmol/mol", "mEq/L", "U/L", "IU/mL", "mIU/L", "mIU/mL", "µIU/mL", "fL", "%", "L/L", "s", "mm/h", "mL/min", "mL/min/1.73m²", "mg/g", "mg/mmol", "mmHg", "kg", "bpm", "10³/µL", "10⁶/µL", "10⁹/L", "10¹²/L", "/µL"];

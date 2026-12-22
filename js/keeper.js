@@ -204,7 +204,7 @@ export class Keeper {
   }
   async openFile(f) {
     this.#need();
-    const turn = this.#turn, bytes = await fetchFile(this.drive, this.session.master, f);
+    const turn = this.#turn, bytes = await fetchFile(this.drive, [this.session.master, ...this.#olds], f);
     if (turn !== this.#turn) { bytes.fill(0); throw new KeeperError("locked"); }
     return bytes;
   }
@@ -217,7 +217,8 @@ export class Keeper {
     for (const f of [...(this.draft()?.files || []), ...(draft?.files || [])]) used.add(f.id);
     for (const b of await this.listBackups()) for (const id of filesIn(await this.store.openBackup(b.name))) used.add(id);
     this.#need();
-    await removeFiles(this.drive, used, this.now());
+    const since = Math.min(...Object.values(this.records.items).map((i) => Date.parse(i.created || i.changed)));
+    await removeFiles(this.drive, used, this.now(), since);
   }
 
   /** The newest vault.json, as long as it still uses the key this device is unlocked with. */

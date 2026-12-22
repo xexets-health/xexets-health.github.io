@@ -68,7 +68,7 @@ test("an attachment sent with the old key after a reset elsewhere is re-locked w
   assert.equal((await k.loadDraft()).files[0].id, f.id); assert.ok(Buffer.from(await k.openFile(f)).equals(Buffer.from(pdf())));
 });
 test("unused attachments go after 90 days, never one that anything still mentions", async () => {
-  const w = await ready(), { drive, mac } = w, f = []; for (const n of ["entry", "draft", "backup", "unused"]) f.push(await mac.attach({ name: `${n}.pdf`, bytes: pdf() }));
+  const w = await ready(), { drive, mac } = w, f = []; await mac.save((r) => { putItem(r, { type: "note", text: "first" }, new Date(w.t).toISOString()); }); for (const n of ["entry", "draft", "backup", "unused"]) f.push(await mac.attach({ name: `${n}.pdf`, bytes: pdf() }));
   await mac.save((r) => { saveEntry(r, draft({ files: [f[0]], results: [] })); saveEntry(r, draft({ id: "e2", files: [f[2]], results: [] })); }); w.t += 8 * DAY; await mac.save((r) => { putItem(r, { type: "note", text: "x" }); }); await mac.save((r) => { r.items.e2 = { id: "e2", deleted: true, changed: new Date(w.t).toISOString() }; });
   mac.draft = () => draft({ files: [f[1]] }); await mac.saveDraft(); const left = () => f.map((x) => drive.files.has(`files/${x.id}.bin`));
   w.t += 60 * DAY; await mac.removeUnused(); assert.deepEqual(left(), [true, true, true, true]);

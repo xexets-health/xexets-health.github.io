@@ -28,11 +28,12 @@ export async function sendFile(drive, master, { name, bytes }, onProgress = () =
   return { id, name: String(name).slice(0, 200), kind, size };
 }
 
-export async function fetchFile(drive, master, { id, name }) {
+/** keys: the current one first. During a reset, a file may still use the one before. */
+export async function fetchFile(drive, keys, { id, name }) {
   const f = await drive.read(path(id));
   if (!f) throw new FileError(`“${name}” is missing from OneDrive. Look in OneDrive's recycle bin for a file called ${id}.bin.`, "missing");
-  try { return await open(master, FOLDER, id, f.bytes); }
-  catch { throw new FileError(`“${name}” can't be opened. The file in OneDrive is damaged or uses a different key.`, "damaged"); }
+  for (const k of keys) try { return await open(k, FOLDER, id, f.bytes); } catch { /* the next one */ }
+  throw new FileError(`“${name}” can't be opened. The file in OneDrive is damaged or uses a different key.`, "damaged");
 }
 
 /** Files sent with an earlier key, by a device that didn't know about a reset yet. */
@@ -51,7 +52,13 @@ export async function relockFiles(drive, master, ids, keys) {
 }
 
 export const filesIn = (doc) => Object.values(doc?.items || {}).flatMap((i) => (i.files || []).map((f) => f.id));
-/** Removes files nothing has mentioned for a long time. used: every ID that is still mentioned anywhere. */
-export async function removeFiles(drive, used, now) {
-  for (const f of await drive.list(FOLDER)) if (!used.has(f.name.replace(/\.bin$/, "")) && now - Date.parse(f.changed) > KEEP_DAYS * 86400000) await drive.remove(path(f.name.replace(/\.bin$/, "")));
+/**
+ * Removes files nothing has mentioned for a long time. used: every ID that is still mentioned anywhere. since: when these records began.
+ * Whatever is older belongs to records that were set aside or lost, and may be all that is left of them. This device's clock may be wrong,
+ * so OneDrive's newest date also counts.
+ */
+export async function removeFiles(drive, used, now, since) {
+  if ((await drive.list("aside")).length) return;
+  const files = await drive.list(FOLDER), newest = Math.max(...[...files, ...await drive.list("backups")].map((f) => Date.parse(f.changed))), today = Math.min(now, newest);
+  for (const f of files) { const id = f.name.replace(/\.bin$/, ""), at = Date.parse(f.changed); if (!used.has(id) && at >= since && today - at > KEEP_DAYS * 86400000) await drive.remove(path(id)); }
 }

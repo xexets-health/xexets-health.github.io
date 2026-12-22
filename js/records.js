@@ -1,5 +1,5 @@
 // All records, in one encrypted file (records.bin), changed from several devices and merged item by item.
-import { seal, open, randomBytes, keyId, VaultError } from "./crypto.js";
+import { seal, open, randomBytes, keyId, VaultError, sealedWith } from "./crypto.js";
 import { readVault, writeVault, finishReset } from "./vault.js";
 import { ConflictError, DriveError } from "./onedrive.js";
 
@@ -60,6 +60,12 @@ export function mergeRecords(base, mine, theirs) {
       conflicts.push(copy);
     }
     if (keep) items[id] = keep;
+  }
+  // A report that was edited here and deleted there comes back, and so must the results that went with it.
+  for (const [id, b] of Object.entries(base.items)) {
+    if (b.type !== "result" || !items[id]?.deleted || !items[b.entry] || items[b.entry].deleted) continue;
+    const [edited] = [[mine, theirs], [theirs, mine]].filter(([x, y]) => x.items[b.entry] && !x.items[b.entry].deleted && y.items[b.entry]?.deleted).map(([x]) => x);
+    if (edited?.items[id] && !edited.items[id].deleted) items[id] = edited.items[id];
   }
   return { records: structuredClone({ ...theirs, items }), conflicts };
 }
@@ -371,7 +377,7 @@ export class RecordStore {
       if (!todo.length) break;
       for (const [n, path] of todo.entries()) {
         this.#stillOpen();
-        if (!await this.#reseal(path, current)) failed.push(path);
+        if (!await this.#reseal(path, current) && await this.#ours(path)) failed.push(path);
         done.add(path);
         onProgress(done.size, done.size + todo.length - n - 1);
       }
@@ -387,6 +393,11 @@ export class RecordStore {
     return { failed };
   }
 
+  /** Files left by another vault use a key nobody here has, and can't hold up a reset. */
+  async #ours(path) {
+    const f = await this.drive.read(path), ids = await Promise.all(this.olds.map(keyId));
+    return !!f && ids.includes(sealedWith(f.bytes));
+  }
   async #reseal(path, current) {
     const [type, name] = path.split("/"), id = name.replace(/\.bin$/, "");
     for (let i = 0; i < 3; i++) {

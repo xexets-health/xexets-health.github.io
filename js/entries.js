@@ -91,12 +91,17 @@ function removeAll(r, list, seen) {
 /** A second version ("conflictOf") waits until the user picks one. Using it puts its content in the first one's place. */
 export function useVersion(r, id) {
   const { conflictOf, ...mine } = r.items[id], first = r.items[conflictOf];
-  if (first && !first.deleted) { putItem(r, { ...first, ...mine, id: conflictOf, created: first.created }); deleteItem(r, id); } else putItem(r, mine);
+  if (!first || first.deleted) return void putItem(r, mine);
+  // The files of both stay: one of them may be the only copy.
+  const files = [...(mine.files || []), ...(first.files || []).filter((f) => !(mine.files || []).some((x) => x.id === f.id))];
+  putItem(r, { ...mine, ...(files.length && { files }), id: conflictOf, created: first.created });
+  for (const x of items(r, "result")) if (x.entry === id) putItem(r, { ...x, entry: conflictOf });
+  deleteItem(r, id);
 }
 export const dropVersion = (r, id) => deleteItem(r, id);
 export const versionsOf = (r, id) => Object.values(r.items).filter((i) => !i.deleted && i.conflictOf === id);
 
-const optionalDate = (text, now) => (tidy(text) ? readDate(text, now) : "");
+const optionalDate = (text, now, future) => (tidy(text) ? readDate(text, now, { future }) : "");
 const blank = (x) => ![x.name, x.raw, x.unit, x.range, x.note].some((v) => tidy(v));
 
 /** Checks one typed row and finds its test. Throws a sentence for the user. */
@@ -130,13 +135,13 @@ export function saveEntry(r, draft, seen = {}, { now = new Date() } = {}) {
 /** An entry as the form needs it, with what it was based on. */
 export function editable(r, id) {
   const e = entryById(r, id), results = resultsOf(r, id);
-  return { id, ...structuredClone(pick(e, FIELDS)), title: titleOf(e), date: showDate(e.date), results: results.map((x) => pick(x, ["id", ...RESULT])), seen: Object.fromEntries([e, ...results].map((i) => [i.id, i.changed])) };
+  return { id, ...structuredClone(pick(e, FIELDS)), title: e.title === titleOf({ ...e, title: "" }) ? "" : e.title, date: showDate(e.date), results: results.map((x) => pick(x, ["id", ...RESULT])), seen: Object.fromEntries([e, ...results].map((i) => [i.id, i.changed])) };
 }
 export const deleteEntry = (r, id, seen) => removeAll(r, [r.items[id], ...resultsOf(r, id)].filter((i) => i && !i.deleted), seen);
 
 export function saveHealth(r, draft, seen = {}, { now = new Date() } = {}) {
   const fields = HEALTH_FIELDS[draft.type], item = { type: draft.type, id: draft.id };
-  for (const f of fields) item[f] = f === "since" || f === "until" ? optionalDate(draft[f], now) : f === "text" ? String(draft.text ?? "").trim() : tidy(draft[f]);
+  for (const f of fields) item[f] = f === "since" || f === "until" ? optionalDate(draft[f], now, f === "until") : f === "text" ? String(draft.text ?? "").trim() : tidy(draft[f]);
   if (!item.name) throw new Error(`Give the ${HEALTH[draft.type].toLowerCase()} a name.`);
   if (item.since && item.until) { const n = Math.min(item.since.length, item.until.length); if (item.until.slice(0, n) < item.since.slice(0, n)) throw new Error("The end date is before the start date."); }
   put(r, item, fields, seen);
@@ -151,6 +156,8 @@ export function checkResult(r, result) {
   if (t?.units && unit && !(unit in t.units)) add("unit", `The app doesn't know “${tidy(result.unit)}” for ${t.name}. It will be kept, but shown apart from other units.`);
   if (t?.units && !unit && value.kind === "number" && !("" in t.units)) add("no-unit", "There's no unit, so this can't be compared with other results.");
   if (tidy(result.range) && !range) add("no-range", "The app can't read this range, so it won't flag the value itself.", true);
+  if (items(r, "result").some((x) => x.entry === result.entry && x.test === result.test && x.id !== result.id && !x.conflictOf)) add("twice", "This test is in the report more than once. Check that each is the right test, for example blood or urine.");
+  if (value.kind === "text" && range && /\d/.test(result.raw)) add("text", "This can't be read as a number, so it won't be flagged or shown in the trend. Units go in their own box.");
   if (value.kind !== "number") return out;
   if (range && ((range.high > 0 && value.number > FAR * range.high) || (range.low > 0 && value.number < range.low / FAR))) add("range", "This is very far from the lab's range. Check the decimal comma.");
   if (flagOf({ value, range }).disagrees) add("mark", "The lab's mark and its range don't agree. The mark will be shown.");

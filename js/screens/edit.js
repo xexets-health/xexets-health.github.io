@@ -1,7 +1,7 @@
 // Typing records in. Nothing is guessed: whatever could be read two ways is asked, and what looks wrong is said before saving.
 import { el, p, field, form, action, choice, sure, say } from "../ui.js";
 import { readValue, readDate, showDate } from "../values.js";
-import { TESTS, testById, matchTest, plainName } from "../catalogue.js";
+import { TESTS, testById, matchTest, plainName, readUnit } from "../catalogue.js";
 import { KINDS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult } from "../entries.js";
 import { read, places, FLAGS } from "../views.js";
 import { app, records, sections, formPage, returnTo, back, visit } from "./frame.js";
@@ -43,30 +43,43 @@ function tagsField(d) {
   return { node: el("fieldset", {}, el("legend", {}, "Tags"), chosen, add.node, more), commit };
 }
 
+/** What is being sent for each open form. It outlives the page, so leaving a form and coming back doesn't lose sight of a file. */
+const uploads = new WeakMap();
 function filesField(d) {
-  const list = el("ul", { class: "rows" }), sending = new Set(), problems = el("div", { role: "alert" });
-  const apple = app.device === "iPhone" || app.device === "iPad";   // without HEIC in the list, iPhone hands over JPEG, which every browser can show
-  const input = el("input", { type: "file", multiple: true, hidden: true, accept: `application/pdf,.pdf,image/jpeg,image/png${apple ? "" : ",image/heic,.heic"}`, onchange: () => { const all = [...input.files]; input.value = ""; send(all); } });
-  const row = (name, text, more) => el("li", { class: "file" }, el("span", {}, el("span", { class: "title" }, name), el("span", { class: "hint" }, text)), more);
-  function draw() {
-    list.replaceChildren(...d.files.map((f) => row(f.name, size(f.size), el("button", { type: "button", class: "plain", onclick: () => { d.files = d.files.filter((x) => x !== f); draw(); touch(); } }, "Remove", el("span", { class: "unseen" }, ` ${f.name}`)))), ...[...sending].map((s) => (s.node = row(s.name, s.done ? `Sending, ${Math.floor(s.done * 100)}%` : "Waiting to send"))));
+  const list = el("ul", { class: "rows" }), problems = el("div", { role: "alert" });
+  if (!uploads.has(d)) {
+    const lost = [...(d.pending || []).map((n) => `“${n}” wasn't added, because the app locked while it was being sent. Attach it again.`), ...(d.picking && !d.pending?.length ? ["The app locked while you were choosing files. Choose them again."] : [])];
+    d.pending = []; d.picking = false; uploads.set(d, { sending: new Set(), problems: lost, draw: () => {} });
   }
+  const state = uploads.get(d), { sending } = state;
+  const apple = app.device === "iPhone" || app.device === "iPad";   // without HEIC in the list, iPhone hands over JPEG, which every browser can show
+  const input = el("input", { type: "file", multiple: true, hidden: true, accept: `application/pdf,.pdf,image/jpeg,image/png${apple ? "" : ",image/heic,.heic"}`, oncancel: () => { d.picking = false; }, onchange: () => { const all = [...input.files]; input.value = ""; d.picking = false; if (isOpen(d)) send(all); } });
+  const row = (name, text, more) => el("li", { class: "file" }, el("span", {}, el("span", { class: "title" }, name), el("span", { class: "hint" }, text)), more);
+  state.draw = () => {
+    list.replaceChildren(...d.files.map((f) => row(f.name, size(f.size), el("button", { type: "button", class: "plain", onclick: () => { d.files = d.files.filter((x) => x !== f); state.draw(); touch(); } }, "Remove", el("span", { class: "unseen" }, ` ${f.name}`)))), ...[...sending].map((s) => row(s.name, s.done ? `Sending, ${Math.floor(s.done * 100)}%` : "Waiting to send")));
+    problems.replaceChildren(...state.problems.map((t) => el("p", { class: "error" }, t)));
+  };
   async function send(files) {
-    problems.replaceChildren();
-    const jobs = files.map((f) => ({ name: f.name, file: f, done: 0 })); for (const j of jobs) sending.add(j);
-    draw();
+    const jobs = files.map((f) => ({ name: f.name, file: f, done: 0 })), waiting = () => { d.pending = [...sending].map((j) => j.name); };
+    state.problems = []; for (const j of jobs) sending.add(j);
+    waiting(); touch(); state.draw();
     for (const j of jobs) {   // one at a time: a phone has little memory
       try {
-        const f = await app.keeper.attach({ name: j.name, bytes: new Uint8Array(await j.file.arrayBuffer()) }, (x) => { j.done = x; app.keeper.session.activity(); draw(); });
+        const f = await app.keeper.attach({ name: j.name, bytes: new Uint8Array(await j.file.arrayBuffer()) }, (x) => { j.done = x; app.keeper.session.activity(); state.draw(); });
         if (!isOpen(d)) return;
-        d.files = [...d.files, f]; touch(); await app.keeper.saveDraft();
-      } catch (e) { if (!isOpen(d)) return; problems.append(el("p", { class: "error" }, `${e.message} ${/^“/.test(e.message) ? "" : `“${j.name}” wasn't added.`}`)); }
-      finally { sending.delete(j); draw(); }
+        d.files = [...d.files, f]; sending.delete(j); waiting(); touch(); app.keeper.saveDraft().catch(() => {});
+      } catch (e) { if (!isOpen(d)) return; state.problems.push(`${e.message}${/^“/.test(e.message) ? "" : ` “${j.name}” wasn't added.`}`); sending.delete(j); waiting(); touch(); }
+      state.draw();
     }
   }
-  draw();
-  return { sending, node: el("fieldset", {}, el("legend", {}, "Files"), list, problems, input, el("button", { type: "button", class: "second", onclick: () => input.click() }, "Attach PDFs or photos"), el("p", { class: "hint" }, "Up to 100 MB each. They are encrypted before they leave this device.")) };
+  state.draw();
+  return { sending, node: el("fieldset", {}, el("legend", {}, "Files"), list, problems, input, el("button", { type: "button", class: "second", onclick: () => { d.picking = true; touch(); input.click(); } }, "Attach PDFs or photos"), el("p", { class: "hint" }, "Up to 100 MB each. They are encrypted before they leave this device.")) };
 }
+
+/** Runs f now, or once the mouse button is up: redrawing under a click would swallow it. */
+let pressed = false;
+const whenReleased = (f) => (pressed ? addEventListener("click", f, { once: true, capture: false }) : f());
+if (globalThis.document) { addEventListener("pointerdown", () => { pressed = true; }, true); for (const e of ["pointerup", "pointercancel"]) addEventListener(e, () => { setTimeout(() => { pressed = false; }); }, true); }
 
 /** The unit last used for this test at this lab. */
 function usualUnit(testId, place) {
@@ -82,7 +95,7 @@ function resultsField(d) {
 
   function row(x) {
     const status = el("div", { class: "status", "aria-live": "polite" }), n = () => d.results.indexOf(x) + 1;
-    const input = (key, label, props = {}) => { const f = bind(x, key, label, { autocapitalize: "none", ...props, oninput: () => { changed(key); } }); f.input.addEventListener("change", () => check(true)); return f; };
+    const input = (key, label, props = {}) => { const f = bind(x, key, label, { autocapitalize: "none", ...props, oninput: () => { changed(key); } }); f.input.addEventListener("change", () => whenReleased(() => check(true))); return f; };
     const name = input("name", "Test", { list: "test-names", autocapitalize: "sentences" }), value = input("raw", "Value", { inputmode: "decimal" }), unit = input("unit", "Unit"), range = input("range", "Range"), note = input("note", "Note");
     note.node.hidden = !x.note;
     // The number keyboard has no letters or "<".
@@ -92,7 +105,7 @@ function resultsField(d) {
     const found = () => (x.name.trim() ? matchTest(x.name, x.unit, extra) : {});
     const test = () => (x.own ? null : (x.test && testById(x.test, extra)) || found().test || null);
     function changed(key) {
-      if (key === "name") { delete x.test; delete x.own; }
+      if (key === "name") { delete x.test; delete x.own; delete x.choosing; }
       if (key === "raw") delete x.decimal;
       if (key === "unit") x.suggested = false;
       const t = key === "name" && test();
@@ -101,18 +114,30 @@ function resultsField(d) {
       node.querySelector(".row-ends").hidden = isBlank(x);
       check(false);
     }
+    /** A test chosen or remembered for one unit may be wrong for another: "Neutrofili" in % and in 10^9/L are two tests. */
+    function refit() {
+      const t = x.test && testById(x.test, extra), f = t && found();
+      if (t && x.unit.trim() && t.units && !(readUnit(x.unit) in t.units) && (f.options || (f.test && f.test.id !== t.id))) delete x.test;
+    }
+    let drawn = "";
     function check(full) {
-      const out = [], t = test(), v = x.raw.trim() ? readValue(x.raw, x) : null;
+      if (full) refit();
+      const out = [], t = x.choosing ? null : test(), v = x.raw.trim() ? readValue(x.raw, x) : null;
       if (x.name.trim() && !t) {
-        const f = found(), options = f.options || [], rest = TESTS.filter((o) => !options.includes(o)).sort((a, b) => a.name.localeCompare(b.name));
-        const c = choice("Which test is this?", [["", "Choose…"], ...options.map((o) => [o.id, o.name]), ["own", `Keep “${x.name.trim()}” as my own test`], ...(options.length ? [] : rest.map((o) => [o.id, o.name]))], x.own ? "own" : "", (id) => { delete x.own; delete x.test; if (id === "own") x.own = true; else if (id) x.test = id; touch(); if (id && id !== "own" && !x.unit) { x.unit = unit.input.value = usualUnit(id, d.place); x.suggested = !!x.unit; } check(true); value.input.focus(); });
+        const f = found(), options = f.options || (x.choosing && f.test ? [f.test] : []), rest = TESTS.filter((o) => !options.includes(o)).sort((a, b) => a.name.localeCompare(b.name));
+        const c = choice("Which test is this?", [["", "Choose…"], ...options.map((o) => [o.id, `${o.name}${o.id === f.usual ? " (as last time)" : ""}`]), ["own", `Keep “${x.name.trim()}” as my own test`], ...(f.options && !x.choosing ? [] : rest.map((o) => [o.id, o.name]))], x.own ? "own" : "", (id) => { delete x.own; delete x.test; delete x.choosing; if (id === "own") x.own = true; else if (id) x.test = id; touch(); if (id && id !== "own" && !x.unit) { x.unit = unit.input.value = usualUnit(id, d.place); x.suggested = !!x.unit; } check(true); value.input.focus(); });
         if (x.own) out.push(el("p", { class: "hint" }, `Kept as your own test, “${x.name.trim()}”. `, el("button", { type: "button", class: "plain", onclick: () => { delete x.own; touch(); check(true); } }, "Change"))); else out.push(c.node);
-      } else if (t && plainName(t.name) !== plainName(x.name)) out.push(el("p", { class: "hint" }, t.name));
+      } else if (t) {
+        const chosen = matchTest(x.name, x.unit, { tests: extra.tests }).test?.id !== t.id;   // not what the name says by itself
+        if (chosen || plainName(t.name) !== plainName(x.name)) out.push(el("p", { class: "hint" }, t.name, chosen && [". ", el("button", { type: "button", class: "plain", onclick: () => { x.choosing = true; touch(); check(true); status.querySelector("select").focus(); } }, "Change")]));
+      }
       if (v?.kind === "ask") out.push(el("div", { class: "ask" }, el("p", {}, `How should “${x.raw.trim()}” be read?`), el("div", { class: "chips" }, v.options.map((o) => el("button", { type: "button", class: "chip", onclick: () => { x.decimal = [".", ","].find((s) => readValue(x.raw, { decimal: s }).number === o); touch(); check(true); unit.input.focus(); } }, String(o))))));
       else if (v?.kind === "number") { const y = read({ ...x, entry: "", test: "" }), sure = y.range && !y.value.sign; out.push(el("p", { class: "hint" }, `Read as ${y.value.sign}${y.value.number}${x.unit.trim() ? ` ${x.unit.trim()}` : ""}${y.flag ? `, ${FLAGS[y.flag].toLowerCase()}` : sure ? ", in range" : ""}`)); }
       else if (v) out.push(el("p", { class: "hint" }, "Kept as text."));
       if (full && v && v.kind !== "ask" && (t || x.own)) for (const w of warningsFor(x, t)) out.push(el("p", { class: w.info ? "hint" : "warn" }, w.text));
-      status.replaceChildren(...out);
+      const next = JSON.stringify([x.name, x.raw, x.unit, x.range, x.decimal, x.test, x.own, x.choosing, status.childElementCount && out.length, out.map((n) => n.textContent)]);
+      if (next === drawn) return;   // the same again: leave the buttons where they are
+      drawn = next; status.replaceChildren(...out);
     }
     const warningsFor = (x, t) => { let date = ""; try { date = readDate(d.date, new Date()); } catch { /* said when saving */ } return checkResult(records(), { ...x, test: t?.id || `test:${plainName(x.name)}`, entry: d.id, date }); };
     const extraNote = el("button", { type: "button", class: "plain", onclick: () => { note.node.hidden = false; extraNote.hidden = true; note.input.focus(); } }, "Add a note");
@@ -138,6 +163,7 @@ function resultsField(d) {
 /** Return moves to the next box, and from the last one to Save. */
 function moveOnReturn(f) {
   f.addEventListener("keydown", (e) => {
+    if (e.repeat && e.key === "Enter" && e.target.tagName === "INPUT") return e.preventDefault();
     if (e.key !== "Enter" || e.target.tagName !== "INPUT" || e.isComposing) return;
     e.preventDefault();
     if (e.metaKey || e.ctrlKey) return f.requestSubmit();
@@ -156,7 +182,8 @@ function leave(draw) {
 
 /** Saves, then shows next(). Nothing can be typed meanwhile, and a save that ends after locking leaves the draft alone. */
 async function save(d, fields, work, next) {
-  fields.inert = true;
+  const sheet = fields.closest(".sheet"), at = document.activeElement;
+  sheet.inert = true;
   const versions = () => Object.values(records()?.items || {}).filter((i) => i.conflictOf).length, before = versions();
   try {
     await app.keeper.save(work);
@@ -165,7 +192,7 @@ async function save(d, fields, work, next) {
     await finish();
     say(more ? "This was changed on another device too, so both versions were kept." : app.keeper.unsent ? "Saved on this device. It will be sent when OneDrive can be reached." : "Saved.");
     return next;
-  } finally { fields.inert = false; }
+  } finally { sheet.inert = false; if (sheet.isConnected) at?.focus?.({ preventScroll: true }); }
 }
 
 // ------------------------------------------------------------------ a record
@@ -173,7 +200,7 @@ export function editEntry(d, message) {
   if (!app.keeper.unlocked) return;
   const exists = d.id in d.seen, kind = KINDS[d.kind] ? d.kind : "note", known = places(records()), warnings = el("div", { class: "warnings", role: "alert" });
   d.form = "entry";
-  let accepted = "", f = null;
+  let accepted = "", since = 0, f = null;
   const button = () => f.querySelector(":scope > .main");
   begin(d, { changed: !!message, touched: () => { if (accepted) { accepted = ""; warnings.replaceChildren(); button().textContent = "Save"; } } });
   const hasResults = kind === "lab" || kind === "measure" || d.results.some((x) => !isBlank(x)), results = hasResults && resultsField(d), tags = tagsField(d), files = filesField(d);
@@ -185,7 +212,7 @@ export function editEntry(d, message) {
   const fields = el("div", {}, datalist("places", known), kind === "note" ? [title.node, text.node, date.node] : [title.node, date.node,
     kind === "lab" && choice("This is the date of", [["sample", "The sample"], ["report", "The report"]], d.dateIs || "sample", (v) => { d.dateIs = v; touch(); }).node], place?.node, person?.node, results?.node, kind !== "note" && text.node, files.node, tags.node);
   f = moveOnReturn(form("Save", async () => {
-    tags.commit();
+    tags.commit(); results?.recheck?.();
     if (files.sending.size) throw new Error("A file is still being sent. Wait until it's done.");
     if (kind === "note" && !d.text.trim() && !d.title.trim() && !d.files.length) throw new Error("Write something first.");
     if (kind === "vaccination" && !d.title.trim()) throw new Error("Which vaccine was it?");
@@ -193,8 +220,9 @@ export function editEntry(d, message) {
     if (kind === "lab" && !draft.results.length && !d.files.length && !d.text.trim()) throw new Error("Add at least one result, a file or a note.");
     saveEntry(trial, draft, d.seen);
     const e = trial.items[d.id], odd = resultsOf(trial, d.id).filter((x) => x.changed !== now.items[x.id]?.changed && !x.conflictOf).flatMap((x) => checkResult(now, { ...x, date: e.date }).filter((w) => !w.info).map((w) => `${x.name}, ${x.raw}${x.unit ? ` ${x.unit}` : ""}: ${w.text}`)), key = JSON.stringify(odd);
+    if (odd.length && accepted === key && Date.now() - since < 700) return;   // too soon to have been read
     if (odd.length && accepted !== key) {
-      accepted = key; warnings.replaceChildren(p("Compare with the report before saving:"), el("ul", {}, odd.map((t) => el("li", {}, t)))); button().textContent = "Save anyway"; return;
+      accepted = key; since = Date.now(); warnings.replaceChildren(p("Compare with the report before saving:"), el("ul", {}, odd.map((t) => el("li", {}, t)))); button().textContent = "Save anyway"; return;
     }
     return save(d, fields, (r) => { saveEntry(r, draft, d.seen); }, () => { returnTo(); if (!exists || !document.querySelector(".facts")) openEntry(d.id); });
   }, fields, warnings));

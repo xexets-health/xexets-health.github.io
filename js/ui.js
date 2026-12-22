@@ -35,7 +35,7 @@ export function choice(label, options, value, onchange) {
 export function sure(label, question, work) {
   const box = el("div", {}), ask = el("button", { type: "button", class: "danger", onclick: () => {
     box.replaceChildren(p(question), action(label, work, "danger"), el("button", { type: "button", class: "plain", onclick: () => { box.replaceChildren(ask); ask.focus(); } }, "Keep it"));
-    box.querySelector("button").focus();
+    box.lastChild.focus();   // so that a held Return key can't confirm
   } }, label);
   box.append(ask);
   return box;
@@ -67,9 +67,14 @@ export function action(label, work, cls = "") {
 }
 
 /** Set by the app: may this screen be shown now? Stops work that ends after locking from bringing records back. */
-export const guard = { allows: () => true, turn: 0, shown: 0 };
+export const guard = { allows: () => true, turn: 0, shown: 0, stale: () => {} };
 /** Runs work(). If it returns a function, that shows the next screen, unless the app was locked since. */
-export async function step(work) { const { turn } = guard, next = await work(); if (typeof next === "function" && turn === guard.turn) await next(); }
+export async function step(work) {
+  const { turn, shown } = guard, next = await work();
+  if (typeof next !== "function" || turn !== guard.turn) return;
+  // The user has gone somewhere else meanwhile, perhaps to a form: leave that alone.
+  if (shown !== guard.shown) guard.stale(); else await next();
+}
 
 const SVG = "http://www.w3.org/2000/svg";
 const ICONS = { overview: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", timeline: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", add: "M12 5v14M5 12h14", tests: "M4 4v16h16M7 15l4-5 3 3 5-7", search: "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20",
@@ -90,8 +95,8 @@ const barButton = (t) => el("button", { type: "button", "aria-current": t.curren
  */
 export function show({ title, up, tabs, tools, side, body, locked = false, top = 0, quiet = false }) {
   if (!guard.allows(locked)) return;
-  leave?.(); leave = null; guard.shown++;
-  const main = document.getElementById("app");
+  leave?.(); leave = null; if (!quiet) guard.shown++;
+  const main = document.getElementById("app"), nameOf = (b) => b.getAttribute("aria-label") || b.textContent, had = quiet && main.contains(document.activeElement) ? nameOf(document.activeElement) : null;
   document.documentElement.classList.toggle("locked", locked);
   main.className = `${tabs ? "open" : ""}${side ? " wide" : ""}`;
   const heading = el("h1", { tabindex: "-1" }, title);
@@ -99,7 +104,7 @@ export function show({ title, up, tabs, tools, side, body, locked = false, top =
   main.replaceChildren(...[tools && el("header", { class: "top" }, el("span", {}, "Health Records"), el("div", { class: "tools" }, tools.map(barButton))), nav,
     el("div", { class: "desk" }, side && el("aside", { class: "side", "aria-label": "List" }, side), el("section", { class: "sheet" }, up, heading, body))].filter(Boolean));
   if (side) main.querySelector(".sheet").scrollTop = top; else scrollTo(0, top);
-  if (!quiet) (main.querySelector("[autofocus]") || heading).focus({ preventScroll: true });
+  if (!quiet || had !== null) ((quiet ? [...main.querySelectorAll("button")].find((b) => nameOf(b) === had) : main.querySelector("[autofocus]")) || heading).focus({ preventScroll: true });
 }
 
 let quiet;
