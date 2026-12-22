@@ -146,6 +146,22 @@ export class OneDrive {
     } catch { return at; }
   }
 
+  /** Files directly inside a folder: [{ name, size, changed }]. A folder that doesn't exist is empty. */
+  async list(folder) {
+    const out = [];
+    let url = this.url(folder, ":/children?$top=200&$select=name,size,lastModifiedDateTime,file");
+    while (url) {
+      if (!url.startsWith("https://graph.microsoft.com/")) throw new DriveError("Unexpected address from OneDrive");
+      const r = await this.graph(url);
+      if (r.status === 404) return [];
+      if (!r.ok) throw new DriveError("Couldn't list files in OneDrive", { status: r.status });
+      const page = await r.json();
+      for (const f of page.value) if (f.file) out.push({ name: f.name, size: f.size, changed: f.lastModifiedDateTime });
+      url = page["@odata.nextLink"];
+    }
+    return out;
+  }
+
   async remove(path) {
     const r = await this.graph(this.url(path), { method: "DELETE" });
     if (!r.ok && r.status !== 404) throw new DriveError("Couldn't delete from OneDrive", { status: r.status });

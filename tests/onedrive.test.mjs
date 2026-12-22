@@ -251,3 +251,17 @@ test("an expired sign-in stops a save before anything is sent", async () => {
   await assert.rejects(od.write("a.bin", bytes(1), "v1"), (e) => e.code === "signin");
   assert.equal(calls.length, 0);
 });
+
+test("listing a folder follows pages, and a missing folder is empty", async () => {
+  const next = `${GRAPH}/v1.0/me/drive/special/approot:/files:/children?$skiptoken=2`;
+  const row = (n) => ({ name: n, size: 3, lastModifiedDateTime: "2026-01-01T00:00:00Z", file: {} });
+  const { od } = drive((c, n) => json(200, n === 1 ? { value: [row("a.bin"), { name: "folder", folder: {} }], "@odata.nextLink": next } : { value: [row("b.bin")] }));
+  assert.deepEqual((await od.list("files")).map((f) => f.name), ["a.bin", "b.bin"]);
+  assert.deepEqual(await drive(() => json(404)).od.list("files"), []);
+});
+
+test("listing never sends the token to another site", async () => {
+  const { od, calls } = drive(() => json(200, { value: [], "@odata.nextLink": "https://evil.example/x" }));
+  await assert.rejects(od.list("files"), DriveError);
+  assert.equal(calls.length, 1);
+});
