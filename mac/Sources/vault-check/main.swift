@@ -1,0 +1,66 @@
+// Checks that the Mac encryption matches the web app's, using invented test vectors.
+import Foundation
+import VaultCore
+
+struct Vectors: Decodable {
+    struct Password: Decodable { let text, salt, key: String; let iterations: Int }
+    struct Secret: Decodable { let secret, salt, info, key: String }
+    struct Wrap: Decodable { let master, key, label, data: String }
+    struct Seal: Decodable { let master, type, id, bytes, data: String }
+    let password: Password, secret: Secret, wrap: Wrap, seal: Seal
+}
+
+func unhex(_ s: String) -> Data {
+    var out = Data(), i = s.startIndex
+    while i < s.endIndex { let j = s.index(i, offsetBy: 2); out.append(UInt8(s[i..<j], radix: 16)!); i = j }
+    return out
+}
+func hex(_ d: Data) -> String { d.map { String(format: "%02x", $0) }.joined() }
+
+var args = Array(CommandLine.arguments.dropFirst())
+let sealing = args.first == "--seal"
+if sealing { args.removeFirst() }
+guard let path = args.first else { print("usage: vault-check [--seal] <vectors.json>"); exit(2) }
+let v = try JSONDecoder().decode(Vectors.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+let master = unhex(v.seal.master), blob = unhex(v.seal.data)
+
+if sealing {
+    print(hex(try VaultCore.seal(unhex(v.seal.bytes), master: master, type: v.seal.type, id: v.seal.id)))
+    exit(0)
+}
+
+var failed = false
+func check(_ name: String, _ test: () throws -> Bool) {
+    let ok = (try? test()) ?? false
+    print(ok ? "ok   \(name)" : "FAIL \(name)")
+    if !ok { failed = true }
+}
+func refuses(_ expected: VaultError, _ body: () throws -> Data) -> Bool {
+    do { _ = try body(); return false } catch let e as VaultError { return e == expected } catch { return false }
+}
+func openSeal(_ b: Data, type: String? = nil, id: String? = nil) throws -> Data {
+    try VaultCore.open(b, master: master, type: type ?? v.seal.type, id: id ?? v.seal.id)
+}
+
+check("password key") { hex(try passwordKey(v.password.text, salt: unhex(v.password.salt), iterations: v.password.iterations)) == v.password.key }
+check("accents typed either way") {
+    let s = unhex(v.password.salt)
+    return try passwordKey("perche\u{300}", salt: s, iterations: 1000) == passwordKey("perch\u{e8}", salt: s, iterations: 1000)
+}
+check("secret key") { hex(secretKey(unhex(v.secret.secret), salt: unhex(v.secret.salt), info: v.secret.info)) == v.secret.key }
+check("unwrap") { hex(try unwrapMaster(unhex(v.wrap.data), with: unhex(v.wrap.key), label: v.wrap.label)) == v.wrap.master }
+check("wrap round trip") {
+    let k = unhex(v.wrap.key)
+    return try unwrapMaster(wrapMaster(master, with: k, label: "recovery"), with: k, label: "recovery") == master
+}
+check("wrong label refused") { refuses(.auth) { try unwrapMaster(unhex(v.wrap.data), with: unhex(v.wrap.key), label: "recovery") } }
+check("open") { hex(try openSeal(blob)) == v.seal.bytes }
+check("changed byte refused") {
+    [4, 16, blob.count - 1].allSatisfy { i in var b = blob; b[i] ^= 1; return refuses(.auth) { try openSeal(b) } }
+}
+check("cut short refused") { refuses(.auth) { try openSeal(blob.dropLast()) } && refuses(.format) { try openSeal(blob.prefix(31)) } }
+check("swapped file refused") { refuses(.auth) { try openSeal(blob, id: "other") } && refuses(.auth) { try openSeal(blob, type: "records") } }
+check("wrong header refused") { var b = blob; b[0] ^= 1; return refuses(.format) { try openSeal(b) } }
+check("bad id refused") { refuses(.format) { try openSeal(blob, id: "../x") } && refuses(.format) { try openSeal(blob, id: "a\n") } }
+check("slice of a larger buffer") { hex(try openSeal((Data([1, 2, 3]) + blob).dropFirst(3))) == v.seal.bytes }
+exit(failed ? 1 : 0)
