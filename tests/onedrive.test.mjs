@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OneDrive, ConflictError, PIECE } from "../js/onedrive.js";
+import { OneDrive, ConflictError, DriveError, createSignIn, PIECE } from "../js/onedrive.js";
 
 const GRAPH = "https://graph.microsoft.com", ROOT = "/v1.0/me/drive/special/approot", UP = "https://upload.example/session";
 const json = (status, body = {}, headers = {}) => new Response(status === 204 ? null : JSON.stringify(body), { status, headers });
@@ -44,7 +44,7 @@ test("conflict", async () => {
 test("only the app folder", async () => {
   const { od, calls } = drive((c) => c.method === "DELETE" ? json(204) : c.method === "POST" ? json(200, { uploadUrl: UP })
     : json(200, { eTag: "v", "@microsoft.graph.downloadUrl": "https://download.example/x" }));
-  await od.read("a.bin"); await od.write("a b.bin", bytes(1)); await od.uploadLarge("c.bin", bytes(1)); await od.remove("a.bin");
+  await od.read("a.bin"); await od.write("a b.bin", bytes(1)); await od.uploadLarge("c.bin", bytes(1)).catch(() => {}); await od.remove("a.bin");
   for (const c of calls.filter((c) => c.url.startsWith(GRAPH))) assert.ok(new URL(c.url).pathname.startsWith(ROOT + ":/"), c.url);
 });
 
@@ -54,17 +54,22 @@ test("refuses paths that climb out of the folder", async () => {
   assert.equal(calls.length, 0);
 });
 
-// A pretend upload session that keeps the bytes it accepts.
-function session(total, trouble = () => null) {
+// A pretend OneDrive with one upload session. `trouble(n)` may drop or answer the nth piece itself;
+// `lose(n)` accepts the piece but loses the reply. Once complete, the session is gone (404).
+function session(total, { trouble = () => null, lose = () => false, final = json(201, { eTag: "done" }) } = {}) {
   const got = new Uint8Array(total); let next = 0, puts = 0;
   const d = drive((c) => {
     if (c.method === "POST") return json(200, { uploadUrl: UP });
+    if (c.url.startsWith(GRAPH)) return next === total ? json(200, { eTag: "done", "@microsoft.graph.downloadUrl": "https://download.example/x" }) : json(404);
+    if (c.url.startsWith("https://download.example")) return new Response(got.slice());
+    if (next === total) return json(404);
     if (c.method === "GET") return json(200, { nextExpectedRanges: [`${next}-`] });
     const t = trouble(++puts); if (t) return t;
     const [, from, to] = c.headers.get("content-range").match(/^bytes (\d+)-(\d+)\/\d+$/).map(Number);
     assert.equal(from, next, "no gap or repeat");
     got.set(new Uint8Array(c.body), from); next = to + 1;
-    return next === total ? json(201, { eTag: "done" }) : json(202, { nextExpectedRanges: [`${next}-`] });
+    if (lose(puts)) throw new TypeError("network");
+    return next === total ? final : json(202, { nextExpectedRanges: [`${next}-`] });
   });
   return { ...d, got };
 }
@@ -78,19 +83,19 @@ test("large upload sends every piece in order", async () => {
 
 test("resumes after a dropped piece", async () => {
   const total = PIECE * 2 + 10;
-  const s = session(total, (n) => { if (n === 2) throw new TypeError("network"); return null; });
+  const s = session(total, { trouble: (n) => { if (n === 2) throw new TypeError("network"); return null; } });
   assert.equal(await s.od.uploadLarge("big.bin", bytes(total)), "done");
   assert.ok(Buffer.from(s.got).equals(Buffer.from(bytes(total))));
 });
 
 test("gives up cleanly", async () => {
-  const s = session(PIECE * 2, () => json(503));
+  const s = session(PIECE * 2, { trouble: () => json(503) });
   await assert.rejects(s.od.uploadLarge("big.bin", bytes(PIECE * 2)), /upload/i);
   assert.equal(s.calls.filter((c) => c.method === "PUT").length, 6);
 });
 
 test("a finished-looking upload without a version isn't treated as saved", async () => {
-  const { od } = drive((c) => c.method === "POST" ? json(200, { uploadUrl: UP }) : json(202, { nextExpectedRanges: [] }));
+  const { od } = drive((c) => c.method === "POST" ? json(200, { uploadUrl: UP }) : c.url.startsWith(GRAPH) ? json(404) : json(202, { nextExpectedRanges: [] }));
   await assert.rejects(od.uploadLarge("a.bin", bytes(4)), /upload/i);
 });
 
@@ -135,4 +140,114 @@ test("replacing a file that has gone is an error, not a new file", async () => {
   const { od, calls } = drive(() => json(404));
   await assert.rejects(od.write("a.bin", bytes(5), "v1"), (e) => e.status === 404);
   assert.equal(calls.length, 1);
+});
+
+// ------------------------------------------------------------------ lost replies
+// One stored file. `faults` maps the nth PUT to "lost" (saved, no reply), "dropped" (not saved, no reply) or "error" (saved, 503).
+function store({ initial = null, faults = {}, readable = true } = {}) {
+  let file = initial, version = initial ? 1 : 0, puts = 0;
+  const tag = () => `v${version}`;
+  const d = drive((c) => {
+    if (c.method === "PUT") {
+      const fault = faults[++puts], match = c.headers.get("if-match");
+      if (fault === "dropped") throw new TypeError("network");
+      if (typeof fault === "function") { file = fault(); version++; throw new TypeError("network"); }
+      if (match ? match !== tag() : file) return json(match ? 412 : 409);
+      file = new Uint8Array(c.body); version++;
+      if (fault === "lost") throw new TypeError("network");
+      return fault === "error" ? json(503) : json(200, { eTag: tag() });
+    }
+    if (!readable) throw new TypeError("network");
+    if (!c.url.startsWith(GRAPH)) return new Response(file);
+    return file ? json(200, { eTag: tag(), "@microsoft.graph.downloadUrl": "https://download.example/x" }) : json(404);
+  });
+  return { ...d, puts: () => puts, file: () => file };
+}
+
+for (const fault of ["lost", "error"]) {
+  test(`a save that worked but whose reply was ${fault} counts as saved`, async () => {
+    const a = store({ initial: bytes(9), faults: { 1: fault } });
+    assert.equal(await a.od.write("a.bin", bytes(5), "v1"), "v2");
+    const b = store({ faults: { 1: fault } });
+    assert.equal(await b.od.write("a.bin", bytes(5)), "v1");
+    assert.equal(a.puts() + b.puts(), 2, "not sent twice");
+  });
+}
+
+test("a save that never arrived is sent again", async () => {
+  const s = store({ initial: bytes(9), faults: { 1: "dropped" } });
+  assert.equal(await s.od.write("a.bin", bytes(5), "v1"), "v2");
+  assert.deepEqual(s.file(), bytes(5));
+});
+
+test("another device saving during a lost save is a conflict, and its file is kept", async () => {
+  const theirs = bytes(7), s = store({ initial: bytes(9), faults: { 1: () => theirs } });
+  await assert.rejects(s.od.write("a.bin", bytes(5), "v1"), ConflictError);
+  assert.deepEqual(s.file(), theirs);
+});
+
+test("offline: says the save couldn't be confirmed", async () => {
+  const s = store({ initial: bytes(9), faults: { 1: "lost" }, readable: false });
+  await assert.rejects(s.od.write("a.bin", bytes(5), "v1"), (e) => e instanceof DriveError && e.code === "unconfirmed");
+});
+
+test("offline reading is a plain error", async () => {
+  await assert.rejects(drive(() => { throw new TypeError("network"); }).od.read("a.bin"), (e) => e instanceof DriveError && e.code === "offline");
+});
+
+test("large upload whose last reply is lost counts as saved", async () => {
+  const total = PIECE + 10;
+  assert.equal(await session(total, { lose: (n) => n === 2 }).od.uploadLarge("a.bin", bytes(total)), "done");
+  const garbled = session(total, { final: new Response("{", { status: 201 }) });
+  assert.equal(await garbled.od.uploadLarge("a.bin", bytes(total)), "done");
+});
+
+test("large upload whose middle reply is lost carries on", async () => {
+  const total = PIECE * 2 + 10, s = session(total, { lose: (n) => n === 1 });
+  assert.equal(await s.od.uploadLarge("a.bin", bytes(total)), "done");
+  assert.ok(Buffer.from(s.got).equals(Buffer.from(bytes(total))));
+});
+
+test("large upload never replaces an existing file", async () => {
+  const s = session(10);
+  await s.od.uploadLarge("a.bin", bytes(10));
+  assert.equal(JSON.parse(s.calls[0].body).item["@microsoft.graph.conflictBehavior"], "fail");
+  await assert.rejects(drive(() => json(409)).od.uploadLarge("a.bin", bytes(10)), ConflictError);
+});
+
+// ------------------------------------------------------------------ sign-in
+function signIn(error) {
+  const seen = { redirects: 0 };
+  class InteractionRequiredAuthError extends Error {}
+  class PublicClientApplication {
+    initialize() {} handleRedirectPromise() {} getAllAccounts() { return [{ username: "invented" }]; }
+    acquireTokenSilent(o) { seen.asked = o; if (error) throw error === "expired" ? new InteractionRequiredAuthError() : new Error("network"); return { accessToken: "T" }; }
+    acquireTokenRedirect() { seen.redirects++; } loginRedirect() { seen.redirects++; }
+  }
+  const msal = { PublicClientApplication, InteractionRequiredAuthError, CacheLookupPolicy: { AccessTokenAndRefreshToken: 2 } };
+  return { seen, s: createSignIn({ clientId: "x", redirectUri: "https://app.example/", msal }) };
+}
+
+test("an expired sign-in is reported and never leaves the page", async () => {
+  const { s, seen } = signIn("expired"); await s.init();
+  await assert.rejects(s.getToken(), (e) => e instanceof DriveError && e.code === "signin");
+  assert.equal(seen.redirects, 0);
+});
+
+test("sign-in renewal skips the hidden frame the page's policy blocks", async () => {
+  const { s, seen } = signIn(); await s.init();
+  assert.equal(await s.getToken(), "T");
+  assert.equal(seen.asked.cacheLookupPolicy, 2);
+});
+
+test("no connection during renewal is not mistaken for an expired sign-in", async () => {
+  const { s } = signIn("network"); await s.init();
+  await assert.rejects(s.getToken(), (e) => e instanceof DriveError && e.code === "offline");
+});
+
+test("an expired sign-in stops a save before anything is sent", async () => {
+  const calls = [];
+  const od = new OneDrive({ getToken: async () => { throw new DriveError("x", { code: "signin" }); }, fetch: async (u) => { calls.push(u); return json(200); }, wait: async () => {} });
+  await assert.rejects(od.write("a.bin", bytes(1), "v1"), (e) => e.code === "signin");
+  assert.equal(calls.length, 0);
 });

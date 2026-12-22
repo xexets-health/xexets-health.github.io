@@ -8,7 +8,8 @@ export class ConflictError extends Error {
   constructor() { super("This was changed on another device."); this.name = "ConflictError"; }
 }
 export class DriveError extends Error {
-  constructor(message, status) { super(message); this.name = "DriveError"; this.status = status; }
+  /** code: "offline" | "unconfirmed" (a save may or may not have worked) | "signin", or undefined */
+  constructor(message, { status, code } = {}) { super(message); this.name = "DriveError"; this.status = status; this.code = code; }
 }
 
 const equal = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -27,9 +28,20 @@ export class OneDrive {
     return `${GRAPH}:/${parts.map(encodeURIComponent).join("/")}${rest}`;
   }
 
-  async graph(url, opts = {}) {
+  async request(url, opts) {
+    try { return await this.fetch(url, opts); }
+    catch { throw new DriveError("Couldn't reach OneDrive. Check your connection.", { code: "offline" }); }
+  }
+
+  async send(url, opts = {}) {
+    const token = await this.getToken();   // first, so a sign-in problem never looks like a half-finished save
+    return this.request(url, { ...opts, headers: { ...opts.headers, Authorization: `Bearer ${token}` } });
+  }
+
+  /** For requests that are safe to repeat. Saves have their own rules, below. */
+  async graph(url, opts) {
     for (let attempt = 0; ; attempt++) {
-      const r = await this.fetch(url, { ...opts, headers: { ...opts.headers, Authorization: `Bearer ${await this.getToken()}` } });
+      const r = await this.send(url, opts);
       if (!busy(r) || attempt === RETRIES) return r;
       await this.pause(r, attempt);
     }
@@ -43,65 +55,92 @@ export class OneDrive {
   async read(path) {
     const meta = await this.graph(this.url(path));
     if (meta.status === 404) return null;
-    if (!meta.ok) throw new DriveError("Couldn't read from OneDrive", meta.status);
+    if (!meta.ok) throw new DriveError("Couldn't read from OneDrive", { status: meta.status });
     const item = await meta.json();
     // The link is already authorised. Sending the token too would make the browser refuse it.
-    const r = await this.fetch(item["@microsoft.graph.downloadUrl"], { cache: "no-store" });
-    if (!r.ok) throw new DriveError("Couldn't download from OneDrive", r.status);
-    return { bytes: new Uint8Array(await r.arrayBuffer()), etag: item.eTag };
+    const r = await this.request(item["@microsoft.graph.downloadUrl"], { cache: "no-store" });
+    if (!r.ok) throw new DriveError("Couldn't download from OneDrive", { status: r.status });
+    let bytes;
+    try { bytes = new Uint8Array(await r.arrayBuffer()); }
+    catch { throw new DriveError("The connection dropped while downloading.", { code: "offline" }); }
+    return { bytes, etag: item.eTag };
   }
 
-  /** etag null means the file must not exist yet. */
-  async write(path, bytes, etag = null, retry = true) {
-    const r = await this.graph(this.url(path, ":/content" + (etag ? "" : "?@microsoft.graph.conflictBehavior=fail")), {
-      method: "PUT", body: bytes,
-      headers: { "Content-Type": "application/octet-stream", ...(etag ? { "If-Match": etag } : {}) },
-    });
-    if (r.status === 412 || r.status === 409) throw new ConflictError();
-    if (r.status === 404 && !etag && retry) {
-      // On an app's first use OneDrive can answer "not found" and still have saved the file. Look before sending again.
-      await this.pause(r, 0);
-      const there = await this.read(path);
-      if (!there) return this.write(path, bytes, null, false);
-      if (!equal(there.bytes, bytes)) throw new ConflictError();
-      return there.etag;
+  /**
+   * Saves a file and returns its new version. etag is the version being replaced; null means it must not exist yet.
+   * A lost reply doesn't mean a lost save, so whenever the outcome is unclear, look at what is stored before
+   * sending again or reporting a conflict.
+   */
+  async write(path, bytes, etag = null) {
+    const url = this.url(path, ":/content" + (etag ? "" : "?@microsoft.graph.conflictBehavior=fail"));
+    const headers = { "Content-Type": "application/octet-stream", ...(etag ? { "If-Match": etag } : {}) };
+    let last;
+    for (let attempt = 0; attempt <= RETRIES; attempt++) {
+      let r = null;
+      try { r = await this.send(url, { method: "PUT", body: bytes, headers }); }
+      catch (e) { if (e.code !== "offline") throw e; }
+      if (r?.ok) {
+        const version = await r.json().then((j) => j.eTag, () => null);
+        if (version) return version;
+      } else if (r?.status === 409 || r?.status === 412) throw new ConflictError();
+      else if (r?.status === 429) { last = r; await this.pause(r, attempt); continue; }   // not accepted, nothing to check
+      // On an app's first use OneDrive can answer 404 and still have saved the file.
+      else if (r && !busy(r) && !(r.status === 404 && !etag)) throw new DriveError("Couldn't save to OneDrive", { status: r.status });
+
+      last = r;
+      await this.pause(r, attempt);
+      const there = await this.stored(path);
+      if (there && equal(there.bytes, bytes)) return there.etag;
+      if (there ? there.etag !== etag : etag) throw new ConflictError();   // someone else's version, or deleted
     }
-    if (!r.ok) throw new DriveError("Couldn't save to OneDrive", r.status);
-    return (await r.json()).eTag;
+    throw new DriveError("Couldn't save to OneDrive", { status: last?.status, code: last ? undefined : "offline" });
   }
 
+  /** What is there now, after a save with an unclear outcome. */
+  async stored(path) {
+    try { return await this.read(path); }
+    catch (e) {
+      if (e.code === "signin") throw e;
+      throw new DriveError("Couldn't confirm the save. Check your connection, then try again.", { code: "unconfirmed" });
+    }
+  }
+
+  /** Sends a new file in pieces, resuming after interruptions. Never replaces a file: use write() for that. */
   async uploadLarge(path, bytes, onProgress = () => {}) {
     const r = await this.graph(this.url(path, ":/createUploadSession"), {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "replace" } }),
+      body: JSON.stringify({ item: { "@microsoft.graph.conflictBehavior": "fail" } }),
     });
-    if (!r.ok) throw new DriveError("Couldn't start the upload", r.status);
+    if (r.status === 409) throw new ConflictError();
+    if (!r.ok) throw new DriveError("Couldn't start the upload", { status: r.status });
     const { uploadUrl } = await r.json();
     let at = 0, failures = 0;
     while (at < bytes.length) {
       const end = Math.min(at + PIECE, bytes.length);
-      let sent = null;
+      let sent = null, version = null;
       try {
-        sent = await this.fetch(uploadUrl, { method: "PUT", body: bytes.slice(at, end), headers: { "Content-Range": `bytes ${at}-${end - 1}/${bytes.length}` } });
-      } catch { /* connection dropped: ask what arrived, below */ }
-      if (sent?.status === 200 || sent?.status === 201) {
-        const { eTag } = await sent.json();
-        if (!eTag) break;
-        onProgress(bytes.length);
-        return eTag;
-      }
+        sent = await this.request(uploadUrl, { method: "PUT", body: bytes.slice(at, end), headers: { "Content-Range": `bytes ${at}-${end - 1}/${bytes.length}` } });
+        if (sent.status === 200 || sent.status === 201) version = (await sent.json()).eTag;
+      } catch { /* no usable reply: ask what arrived, below */ }
+      if (version) { onProgress(bytes.length); return version; }
       if (sent?.status === 202 && end < bytes.length) { at = end; onProgress(at); continue; }
-      if (sent && !busy(sent) && sent.status !== 416) throw new DriveError("The upload was refused", sent.status);
+      if (sent && sent.status < 500 && ![200, 201, 202, 404, 409, 412, 416, 429].includes(sent.status)) throw new DriveError("The upload was refused", { status: sent.status });
       if (++failures > RETRIES) break;
       await this.pause(sent, failures - 1);
-      at = await this.resumeAt(uploadUrl, at);
+      const next = await this.resumeAt(uploadUrl, at);
+      if (next === null) break;   // the session has gone, which also happens once it is complete
+      at = next;
     }
+    const there = await this.stored(path);
+    if (there && equal(there.bytes, bytes)) { onProgress(bytes.length); return there.etag; }
+    if (there) throw new ConflictError();
     throw new DriveError("The upload didn't finish. Please try again.");
   }
 
   async resumeAt(uploadUrl, at) {
     try {
-      const r = await this.fetch(uploadUrl);
+      const r = await this.request(uploadUrl);
+      if (r.status === 404) return null;
       const next = r.ok ? parseInt((await r.json()).nextExpectedRanges?.[0], 10) : NaN;
       return Number.isNaN(next) ? at : next;
     } catch { return at; }
@@ -109,13 +148,13 @@ export class OneDrive {
 
   async remove(path) {
     const r = await this.graph(this.url(path), { method: "DELETE" });
-    if (!r.ok && r.status !== 404) throw new DriveError("Couldn't delete from OneDrive", r.status);
+    if (!r.ok && r.status !== 404) throw new DriveError("Couldn't delete from OneDrive", { status: r.status });
   }
 }
 
 /** Microsoft sign-in by redirect, for personal accounts. Needs vendor/msal-browser loaded first. */
-export function createSignIn({ clientId, redirectUri = location.origin + location.pathname }) {
-  const app = new globalThis.msal.PublicClientApplication({
+export function createSignIn({ clientId, redirectUri = location.origin + location.pathname, msal = globalThis.msal }) {
+  const app = new msal.PublicClientApplication({
     auth: { clientId, authority: "https://login.microsoftonline.com/consumers", redirectUri },
     cache: { cacheLocation: "localStorage" },
   });
@@ -128,12 +167,14 @@ export function createSignIn({ clientId, redirectUri = location.origin + locatio
     },
     signIn: () => app.loginRedirect({ scopes: SCOPES, prompt: "select_account" }),
     signOut: () => app.logoutRedirect({ account }),
+    /** Never leaves the page: on code "signin", keep any unsaved work first, then call signIn(). */
     async getToken() {
-      try { return (await app.acquireTokenSilent({ scopes: SCOPES, account })).accessToken; }
-      catch (e) {
-        if (!navigator.onLine || !(e instanceof globalThis.msal.InteractionRequiredAuthError)) throw new DriveError("Couldn't reach Microsoft sign-in");
-        await app.acquireTokenRedirect({ scopes: SCOPES, account });
-        throw new DriveError("Redirecting to Microsoft sign-in");
+      try {
+        // No hidden-frame renewal: the page's policy blocks it, and browsers increasingly do too.
+        return (await app.acquireTokenSilent({ scopes: SCOPES, account, cacheLookupPolicy: msal.CacheLookupPolicy.AccessTokenAndRefreshToken })).accessToken;
+      } catch (e) {
+        if (e instanceof msal.InteractionRequiredAuthError) throw new DriveError("Please sign in to Microsoft again.", { code: "signin" });
+        throw new DriveError("Couldn't reach Microsoft sign-in. Check your connection.", { code: "offline" });
       }
     },
   };
