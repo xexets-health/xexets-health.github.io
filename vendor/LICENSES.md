@@ -24,3 +24,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE
+
+## EFF large word list
+By the Electronic Frontier Foundation, https://www.eff.org/dice, Creative Commons Attribution 3.0 US (https://creativecommons.org/licenses/by/3.0/us/).
+Used in `js/words.js`; changed by removing the 4 hyphenated words. Original SHA-256 `addd35536511597a02fa0a9ff1e5284677b8883b83e986e43f15a3db996b903e`.
