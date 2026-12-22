@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>App check</title>
+  <link rel="stylesheet" href="check.css">
+</head>
+<body>
+  <h1>App check</h1>
+  <p>A temporary test page. It uses invented data only.</p>
+  <p id="where"></p>
+  <section>
+    <h2>Face ID / Touch ID</h2>
+    <button id="setup">Set up</button>
+    <button id="unlock">Unlock</button>
+    <button id="forget">Forget</button>
+    <p id="passkey" role="status"></p>
+  </section>
+  <script type="module" src="js/check.js"></script>
+</body>
+</html>
