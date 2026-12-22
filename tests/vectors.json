@@ -1,0 +1,27 @@
+{
+  "password": {
+    "text": "perchè no, cavallo 42",
+    "salt": "0102030405060708090a0b0c0d0e0f10",
+    "iterations": 600000,
+    "key": "ecdc662d433a4b156345f6c1bb6458a0d573015c44df88384c3ea9c5219566e8"
+  },
+  "secret": {
+    "secret": "28292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f4041424344454647",
+    "salt": "0102030405060708090a0b0c0d0e0f10",
+    "info": "hr/v1/passkey",
+    "key": "fe7f2ed925d019eb2b4c17f11febbb2888299303628329cedcc505db12fa0fa7"
+  },
+  "wrap": {
+    "master": "6465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80818283",
+    "key": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7",
+    "label": "password",
+    "data": "48525631a58577aadef0a6691a9c2f3814670b3d5119e30e9fbe35adc612354d6216159e8886a572df125ddef5976299d135f9dd603949705a9cf57c2e877871"
+  },
+  "seal": {
+    "master": "6465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80818283",
+    "type": "files",
+    "id": "abc-123",
+    "bytes": "456d6f676c6f62696e612031342c3220672f644c2028696e76656e74656429",
+    "data": "48525631d80aa900d8a2b849aa41259d2e8ebbe465ce757d56ec8e2e294ae7a7e5c27b56e4a6f5ac8ba42a78e298ae8b9692f34f2cf0454b57f78d5148de65"
+  }
+}
