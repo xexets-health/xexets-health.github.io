@@ -14,7 +14,7 @@ import { exportScreen } from "./screens/export.js";
 import "./screens/overview.js";
 import "./screens/timeline.js";
 import "./screens/tests.js";
-import { missedText, missedSeen } from "./screens/review.js";
+import "./screens/review.js";
 import { CONFIG } from "../config.js";
 
 const root = document.documentElement, LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -203,7 +203,6 @@ async function goSignIn() { await keeper.saveDraft(); await signin.signIn(); }
 
 function notices() {
   const out = [], add = (text, ...more) => out.push(el("div", { class: "notice" }, p(text), more));
-  if (missedText()) add(missedText(), el("button", { type: "button", class: "second", onclick: missedSeen }, "OK"));
   if (keeper.problem === "signin") add(`Microsoft needs you to sign in again. ${keeper.unsent ? "Your changes are kept on this device until then." : "Until then you're seeing this device's copy."}`, action("Sign in to Microsoft", goSignIn, "second"));
   else if (keeper.unsent) add("Your latest changes are only on this device. They'll be sent when OneDrive can be reached.", action("Send now", sync, "second"));
   else if (keeper.source === "device") add("OneDrive can't be reached. You're seeing this device's copy.", action("Try again", sync, "second"));

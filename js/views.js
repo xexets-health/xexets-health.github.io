@@ -109,6 +109,8 @@ export function search(r, text) {
     health: Object.keys(HEALTH).flatMap((type) => items(r, type)).filter((i) => hit([i.name, HEALTH[i.type], i.dose, i.how, i.reaction, i.text].join(" "))),
   };
 }
+/** Records with a file nobody has read yet, newest first. */
+export function unreadEntries(r) { const done = docText(r); return entries(r).filter((e) => !e.conflictOf && e.files?.some((f) => !done.has(f.id))).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? -1 : 1)); }
 export const years = (r) => [...new Set(entries(r).map((e) => e.date.slice(0, 4)))].sort().reverse();
 export const places = (r) => [...new Map(entries(r).filter((e) => e.place).map((e) => [plain(e.place), e.place])).values()].sort((a, b) => a.localeCompare(b));
 export { entryById, lostResults };

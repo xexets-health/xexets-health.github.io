@@ -1,18 +1,22 @@
 // Where things stand now: health summary, latest blood test, what is flagged, what is pinned, and the rest.
 import { el, p, when } from "../ui.js";
 import { titleOf, dateText } from "../entries.js";
-import { overview, lostResults } from "../views.js";
+import { overview, timeline, lostResults, unreadEntries } from "../views.js";
 import { app, sections, records, visit, goTo } from "./frame.js";
-import { testRow, card, openEntry } from "./rows.js";
+import { testRow, card, openEntry, entryRow } from "./rows.js";
 import { healthPage, describe } from "./health.js";
 import { lostPage, entryPage } from "./entry.js";
 import { showKind } from "./timeline.js";
+import { waiting } from "../waiting.js";
+import { waitingPage } from "./review.js";
 
 const unfolded = new Set();
 const rows = (list) => el("ul", { class: "rows results" }, list.map(testRow));
 
+const unreadPage = () => { const ids = new Set(unreadEntries(records()).map((e) => e.id)), l = timeline(records()).flatMap((y) => y.entries).filter((x) => ids.has(x.entry.id)); return { title: "Not read yet", body: l.length ? el("ul", { class: "rows" }, l.map((e) => entryRow(e))) : p("Every file has been read.") }; };
+
 function pane() {
-  const r = records(), o = overview(r), h = o.health, lost = lostResults(r).length, empty = !Object.values(r.items).some((i) => !i.deleted && i.type !== "setting");
+  const r = records(), o = overview(r), h = o.health, lost = lostResults(r).length, wait = waiting(r).length, unread = unreadEntries(r).length, empty = !Object.values(r.items).some((i) => !i.deleted && i.type !== "setting");
   const line = (label, list, go) => el("button", { type: "button", onclick: go }, el("span", { class: "hint" }, label), el("span", { class: label === "Allergies" && list.length ? "strong" : "" }, list.length ? list.join("; ") : "None recorded"));
   const last = o.latest && `${dateText(o.latest.entry)}${o.latest.entry.place ? `, ${o.latest.entry.place}` : ""}. ${o.latest.results} ${o.latest.results === 1 ? "result" : "results"}, ${o.latest.flagged} flagged`;
   return { title: "Overview", first: o.latest && (() => entryPage(o.latest.entry.id)), body: [app.notices(),
@@ -21,6 +25,8 @@ function pane() {
       line("Conditions", h.conditions.map((i) => i.name), () => visit(() => healthPage("condition"))), line("Vaccinations", h.vaccinations.map((e) => `${titleOf(e)}, ${dateText(e)}`), () => showKind("vaccination"))),
     o.latest && card("Latest blood test", last, () => openEntry(o.latest.entry.id)),
     lost > 0 && card(`${lost} ${lost === 1 ? "result has" : "results have"} no report`, "Their report was deleted. Nothing is lost.", () => visit(lostPage)),
+    wait > 0 && card(`${wait} ${wait === 1 ? "document" : "documents"} waiting`, "Added on their own, and not checked yet.", () => visit(waitingPage)),
+    unread > 0 && card(`${unread} ${unread === 1 ? "record has" : "records have"} a file not read yet`, "Open one to read it.", () => visit(unreadPage)),
     o.flagged.length > 0 && [el("h2", {}, "Outside the lab's range"), rows(o.flagged)],
     o.pinned.length > 0 && [el("h2", {}, "Pinned"), rows(o.pinned)],
     o.groups.length > 0 && [el("h2", {}, o.flagged.length || o.pinned.length ? "All other tests" : "Tests"), o.groups.map((g, i) => {

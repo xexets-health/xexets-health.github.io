@@ -1,8 +1,8 @@
 // Typing records in. Nothing is guessed: whatever could be read two ways is asked, and what looks wrong is said before saving.
-import { el, p, field, form, action, choice, sure, say } from "../ui.js";
+import { el, p, field, form, action, choice, sure, say, guard } from "../ui.js";
 import { readValue, readDate, showDate } from "../values.js";
 import { TESTS, testById, matchTest, plainName, readUnit, isUnit, likelyUnit } from "../catalogue.js";
-import { KINDS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult, localDay, entryById, setText } from "../entries.js";
+import { KINDS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult, localDay, entryById, setText, docText } from "../entries.js";
 import { putItem } from "../records.js";
 import { read, places, FLAGS } from "../views.js";
 import { app, records, sections, formPage, returnTo, back, visit, isWide } from "./frame.js";
@@ -10,7 +10,8 @@ import { begin, touch, forget, finish, isDirty, isOpen, newId } from "./draft.js
 import { openEntry } from "./rows.js";
 import { size } from "./entry.js";
 import { healthPage, PLURAL } from "./health.js";
-import { addButton } from "./review.js";
+import { readAll, applyReading, withoutFile, unused } from "./read.js";
+import { StopError } from "../reading.js";
 import { original } from "./original.js";
 import { settle } from "../waiting.js";
 
@@ -22,14 +23,12 @@ const isBlank = (x) => ![x.name, x.raw, x.unit, x.range, x.note].some((v) => Str
 
 // ------------------------------------------------------------------ Add
 sections.add = { label: "Add", pane: () => ({ title: "What are you adding?", body: [
-  addButton(), el("h2", {}, "Type it in"),
+  p("Choose a type first. Then type it in, or attach a PDF or photos and let the app read them."),
   el("ul", { class: "rows" }, Object.entries(KINDS).map(([kind, name]) => el("li", {}, el("button", { type: "button", onclick: () => editEntry({ form: "entry", id: newId(), kind, date: kind === "note" || kind === "measure" ? today() : "", dateIs: kind === "lab" ? "sample" : "", title: "", labels: [], place: "", person: "", text: "", files: [], results: [], seen: {} }) }, el("span", { class: "title" }, name), el("span", { class: "hint" }, HINTS[kind]))))),
   el("h2", {}, "Health summary"),
   el("ul", { class: "rows" }, Object.entries(HEALTH).map(([type, name]) => el("li", {}, el("button", { type: "button", onclick: () => editHealth({ form: "health", type, id: newId(), seen: {} }) }, el("span", { class: "title" }, name)))))] }) };
 
 // ------------------------------------------------------------------ pieces
-/** An ID for a new row that no result has yet, here or in the records. */
-export function unused(id, d) { while (records().items[id] || d.results.some((x) => x.id === id)) id += "x"; return id; }
 /** Does this row come from the document being checked now? Rows saved before were checked then. */
 const toCheck = (d, x) => !!d.review && !!x.at && !(x.id in d.seen) && !isBlank(x);
 const bind = (d, key, label, props = {}) => { const f = field(label, { autocomplete: "off", autocapitalize: "sentences", ...props, oninput: () => { d[key] = f.value; touch(); props.oninput?.(); } }); f.input.value = d[key] ?? ""; return f; };
@@ -54,20 +53,38 @@ function tagsField(d) {
 
 /** What is being sent for each open form. It outlives the page, so leaving a form and coming back doesn't lose sight of a file. */
 const uploads = new WeakMap();
-function filesField(d) {
+function filesField(d, start) {
   const list = el("ul", { class: "rows" }), problems = el("div", { role: "alert" });
   if (!uploads.has(d)) {
     const lost = [...(d.pending || []).map((n) => `“${n}” wasn't added, because the app locked while it was being sent. Attach it again.`), ...(d.picking && !d.pending?.length ? ["The app locked while you were choosing files. Choose them again."] : [])];
-    d.pending = []; d.picking = false; uploads.set(d, { sending: new Set(), problems: lost, draw: () => {} });
+    d.pending = []; d.picking = false; uploads.set(d, { sending: new Set(), problems: lost, draw: () => {}, reading: null });
   }
-  const state = uploads.get(d), { sending } = state;
+  const state = uploads.get(d), { sending } = state, reader = el("div", {}), bar = el("progress", { max: 1, value: state.bar?.value || 0, "aria-label": "Reading" }), done = docText(records()), unread = () => d.files.filter((f) => !done.has(f.id) && !d.review?.files.includes(f.id));
+  state.bar = bar;
   const apple = app.device === "iPhone" || app.device === "iPad";   // without HEIC in the list, iPhone hands over JPEG, which every browser can show
   const input = el("input", { type: "file", multiple: true, hidden: true, accept: `application/pdf,.pdf,image/jpeg,image/png${apple ? "" : ",image/heic,.heic"}`, oncancel: () => { d.picking = false; }, onchange: () => { const all = [...input.files]; input.value = ""; d.picking = false; if (isOpen(d)) send(all); } });
   const row = (name, text, more) => el("li", { class: "file" }, el("span", {}, el("span", { class: "title" }, name), el("span", { class: "hint" }, text)), more);
   state.draw = () => {
-    list.replaceChildren(...d.files.map((f) => row(f.name, size(f.size), el("button", { type: "button", class: "plain", onclick: () => { d.files = d.files.filter((x) => x !== f); state.draw(); touch(); } }, "Remove", el("span", { class: "unseen" }, ` ${f.name}`)))), ...[...sending].map((s) => row(s.name, s.done ? `Sending, ${Math.floor(s.done * 100)}%` : "Waiting to send")));
+    list.replaceChildren(...d.files.map((f) => row(f.name, size(f.size), el("button", { type: "button", class: "plain", onclick: () => { const read = d.review?.files.includes(f.id); withoutFile(d, f.id); touch(); if (read) editEntry(d); else state.draw(); } }, "Remove", el("span", { class: "unseen" }, ` ${f.name}`)))), ...[...sending].map((s) => row(s.name, s.done ? `Sending, ${Math.floor(s.done * 100)}%` : "Waiting to send")));
     problems.replaceChildren(...state.problems.map((t) => el("p", { class: "error" }, t)));
+    const n = unread().length;
+    reader.replaceChildren(...(state.reading ? [el("p", { role: "status" }, "Reading on this device…"), bar, el("button", { type: "button", class: "second", onclick: () => { state.reading.stop = true; state.reading = null; state.draw(); } }, "Stop reading")]
+      : n && !sending.size ? [el("button", { type: "button", class: "main", onclick: read }, n > 1 ? `Read ${n} files now` : "Read now"), el("p", { class: "hint" }, "Or just save: the file stays marked “Not read yet”, and can be read later.")] : []));
   };
+  /** Reads every file not read yet. The form can be filled in meanwhile. */
+  async function read() {
+    const job = state.reading = { stop: false }, { turn } = guard, alive = () => !job.stop && turn === guard.turn && isOpen(d), files = unread();
+    state.problems = []; bar.value = 0; state.draw();
+    try {
+      const reading = await readAll(files, (x) => { state.bar.value = x; }, alive);
+      if (!alive()) return;
+      state.reading = null;
+      reading.pages = reading.pages.filter((q) => d.files.some((f) => f.id === q.file));   // one may have been taken out meanwhile
+      if (reading.pages.length) { applyReading(d, reading); touch(); }
+      app.keeper.saveDraft().catch(() => {});
+      if (state.node.isConnected) editEntry(d); else state.draw();
+    } catch (e) { if (e instanceof StopError || !alive()) return; state.reading = null; state.problems.push(e.message); state.draw(); }
+  }
   async function send(files) {
     const jobs = files.map((f) => ({ name: f.name, file: f, done: 0 })), waiting = () => { d.pending = [...sending].map((j) => j.name); };
     state.problems = []; for (const j of jobs) sending.add(j);
@@ -81,8 +98,8 @@ function filesField(d) {
       state.draw();
     }
   }
-  state.draw();
-  return { sending, node: el("fieldset", {}, el("legend", {}, "Files"), list, problems, input, el("button", { type: "button", class: "second", onclick: () => { d.picking = true; touch(); input.click(); } }, "Attach PDFs or photos"), el("p", { class: "hint" }, "Up to 100 MB each. They are encrypted before they leave this device.")) };
+  state.draw(); if (start && unread().length) queueMicrotask(read);
+  return { sending, busy: () => !!state.reading, node: state.node = el("fieldset", {}, el("legend", {}, "Files"), list, reader, problems, input, el("button", { type: "button", class: "second", onclick: () => { d.picking = true; touch(); input.click(); } }, "Attach PDFs or photos"), el("p", { class: "hint" }, "Up to 100 MB each. They are encrypted before they leave this device.")) };
 }
 
 /** Runs f now, or once the mouse button is up: redrawing under a click would swallow it. */
@@ -230,25 +247,26 @@ async function save(d, fields, work, next) {
 }
 
 // ------------------------------------------------------------------ a record
-export function editEntry(d, message) {
+export function editEntry(d, message, { read = false } = {}) {
   if (!app.keeper.unlocked) return;
   const exists = !!entryById(records(), d.id), again = isOpen(d) && isDirty(), kind = KINDS[d.kind] ? d.kind : "note", known = places(records()), warnings = el("div", { class: "warnings", role: "alert" });
   d.form = "entry";
   let accepted = "", since = 0, f = null;
   const button = () => f.querySelector(":scope > .main");
   begin(d, { changed: !!message || again, touched: () => { if (accepted) { accepted = ""; warnings.replaceChildren(); button().textContent = "Save"; } } });
-  const hasResults = kind === "lab" || kind === "measure" || d.results.some((x) => !isBlank(x)), results = hasResults && resultsField(d), tags = tagsField(d), files = filesField(d);
+  const hasResults = kind === "lab" || kind === "measure" || d.results.some((x) => !isBlank(x)), results = hasResults && resultsField(d), tags = tagsField(d), files = filesField(d, read), first = ["lab", "scan", "letter", "visit"].includes(kind);   // a document usually comes first there
   const date = bind(d, "date", "Date", { hint: "Day first: 3/2/2024. A month (2/2024) or a year is fine too. Without one, the day you add it is used.", placeholder: "", autocapitalize: "none" });
   date.input.addEventListener("change", () => results?.recheck?.());
   const place = PLACE[kind] === null && !d.place ? null : bind(d, "place", PLACE[kind] || "Place", { list: "places" }), person = PERSON[kind] || d.person ? bind(d, "person", PERSON[kind] || "Doctor") : null;
   const text = bind(d, "text", kind === "note" ? "Note" : "Notes", { type: "textarea", rows: kind === "note" ? "8" : "3", autocorrect: "on", spellcheck: "true", ...(kind === "note" && !exists ? { autofocus: true } : {}) });
   const title = bind(d, "title", kind === "vaccination" ? "Vaccine" : "Title", { hint: kind === "vaccination" ? null : "Optional. Without one, the app makes one from what you type." });
-  const type = d.from && choice("Type", Object.entries(KINDS), kind, (v) => { d.kind = v; touch(); editEntry(d); }).node, wide = d.review && isWide(), whole = d.review && el("div", {});
-  const fields = el("div", {}, datalist("places", known), d.review && reviewNotice(d), d.review && !wide && el("details", { ontoggle: (e) => { if (e.target.open) beside.show(); } }, el("summary", {}, "Show the whole document"), whole), type, kind === "note" ? [title.node, text.node, date.node] : [title.node, date.node,
-    kind === "lab" && choice("This is the date of", [["sample", "The sample"], ["report", "The report"]], d.dateIs || "sample", (v) => { d.dateIs = v; touch(); }).node], place?.node, person?.node, results?.node, kind !== "note" && text.node, files.node, tags.node);
+  const type = (d.from || d.review) && choice("Type", Object.entries(KINDS), kind, (v) => { d.kind = v; touch(); editEntry(d); }).node, wide = d.review && isWide(), whole = d.review && el("div", {});
+  const fields = el("div", {}, datalist("places", known), d.review && reviewNotice(d), d.review && !wide && el("details", { ontoggle: (e) => { if (e.target.open) beside.show(); } }, el("summary", {}, "Show the whole document"), whole), type, first && files.node, kind === "note" ? [title.node, text.node, date.node] : [title.node, date.node,
+    kind === "lab" && choice("This is the date of", [["sample", "The sample"], ["report", "The report"]], d.dateIs || "sample", (v) => { d.dateIs = v; touch(); }).node], place?.node, person?.node, results?.node, kind !== "note" && text.node, !first && files.node, tags.node);
   f = moveOnReturn(form("Save", async () => {
     tags.commit(); results?.recheck?.();
     if (files.sending.size) throw new Error("A file is still being sent. Wait until it's done.");
+    if (files.busy()) throw new Error("The document is still being read. Wait until it's done, or stop reading.");
     const unchecked = d.results.filter((x) => toCheck(d, x) && !x.checked);
     if (unchecked.length) { f.querySelector(`.strip[data-row="${unchecked[0].id}"]`)?.scrollIntoView({ block: "center" }); throw new Error(`Check every row against the original first. ${unchecked.length} to go.`); }
     if (kind === "note" && !d.text.trim() && !d.title.trim() && !d.files.length) throw new Error("Write something first.");
@@ -273,17 +291,17 @@ export function editEntry(d, message) {
 /** What was found out about the document as a whole. */
 const samePerson = (a, b) => plainWords(a) === plainWords(b), plainWords = (s) => s.split(/\s+/).map(plainName).filter(Boolean).sort().join(" ");
 function reviewNotice(d) {
-  const v = d.review, before = records().items.patients?.value || [];
+  const v = d.review, names = v.names || [], before = records().items.patients?.value || [], strange = names.some((n) => !before.some((x) => samePerson(x, n)));
   return el("div", { class: "notice" }, p(v.sure ? "Read from the PDF's own text. Compare it with the original before saving." : "Read from a picture, so a digit can be wrong even where it looks right. Compare each row with its picture, and check the date and the lab too."),
-    v.patient ? p(`Name on the document: ${v.patient}.`, before.length > 0 && !before.some((x) => samePerson(x, v.patient)) ? el("strong", {}, " This isn't the name on earlier reports. Is it someone else's?") : before.length > 1 && el("strong", {}, ` Reports with different names are saved here (${before.join(", ")}). Check that this one belongs here.`)) : p("No name was found on it. Check whose report this is."),
+    names.length ? p(`Name on the document: ${names.join(", ")}.`, before.length > 0 && strange ? el("strong", {}, " This isn't the name on earlier reports. Is it someone else's?") : before.length > 1 && el("strong", {}, ` Reports with different names are saved here (${before.join(", ")}). Check that this one belongs here.`)) : p("No name was found on it. Check whose report this is."),
     v.picture && p("Part of the document is a picture, and the app didn't read that part. Check that no result is missing."),
-    !v.dated && p("No certain date was found. Type it, or leave it empty to use the day the document was added."), v.there > 0 && p(`${v.there} ${v.there === 1 ? "result is" : "results are"} already in this record and left out here.`));
+    !d.date.trim() && p("No certain date was found. Type it, or leave it empty to use the day the record was added."), v.there > 0 && p(`${v.there} ${v.there === 1 ? "result is" : "results are"} already in this record and left out here.`));
 }
 function saveChecked(r, draft) {
   const v = draft.review;
-  if (draft.from) settle(r, draft, { texts: v?.texts || {} }); else { saveEntry(r, draft, draft.seen); for (const f of draft.files) if (v?.texts[f.id]) setText(r, f.id, draft.id, v.texts[f.id]); }
-  const known = r.items.patients?.value || [];
-  if (v?.patient && !known.some((x) => samePerson(x, v.patient))) putItem(r, { type: "setting", id: "patients", value: [...known, v.patient] });
+  if (draft.from) settle(r, draft, { texts: v?.texts || {} }); else { saveEntry(r, draft, draft.seen); for (const f of draft.files) if (v && f.id in v.texts) setText(r, f.id, draft.id, v.texts[f.id]); }
+  const known = r.items.patients?.value || [], fresh = (v?.names || []).filter((n) => !known.some((x) => samePerson(x, n)));
+  if (fresh.length) putItem(r, { type: "setting", id: "patients", value: [...known, ...fresh] });
 }
 
 // ------------------------------------------------------------------ allergies, medications, conditions

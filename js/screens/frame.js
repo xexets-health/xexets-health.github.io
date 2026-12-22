@@ -5,7 +5,7 @@ import { el, p, show, guard } from "../ui.js";
 export const app = {};
 /** name -> { label, pane() }. Each screen file adds its own. */
 export const sections = {};
-const PLACES = ["overview", "timeline", "add", "tests", "review"];
+const PLACES = ["overview", "timeline", "add", "tests"];
 let section = "overview", trail = [], live = false, seen = "", fromSide = false;
 
 export const records = () => app.keeper.records;

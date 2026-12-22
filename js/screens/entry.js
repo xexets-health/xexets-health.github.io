@@ -9,7 +9,6 @@ import { app, records, visit, change, returnTo } from "./frame.js";
 import { resultRow, openEntry, openTest } from "./rows.js";
 import { editEntry } from "./edit.js";
 import { showLabel } from "./timeline.js";
-import { readAttached } from "./review.js";
 
 export const size = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1e6).toFixed(1)} MB`);
 
@@ -30,7 +29,7 @@ function filePage(f) {
 export function entryPage(id) {
   const r = records(), e = entryById(r, id);
   if (!e) return { title: "This record is gone", body: p("It was deleted, perhaps on another device.") };
-  const searched = docText(r), extra = extras(r), list = resultsOf(r, id).map(read), { seen } = editable(r, id), second = versionsOf(r, id), row = (label, v) => v && el("div", {}, el("dt", {}, label), el("dd", {}, v));
+  const searched = docText(r), unread = (e.files || []).filter((f) => !searched.has(f.id)), extra = extras(r), list = resultsOf(r, id).map(read), { seen } = editable(r, id), second = versionsOf(r, id), row = (label, v) => v && el("div", {}, el("dt", {}, label), el("dd", {}, v));
   const settle = (i) => el("div", { class: "pair" }, action("Use this version", () => change((x) => useVersion(x, i.id)), "second"), action("Delete this version", () => change((x) => dropVersion(x, i.id)), "second"));
   return { title: titleOf(e), body: [
     e.conflictOf && el("div", { class: "notice" }, p("Second version. This record was changed on two devices at once, and both were kept."), entryById(r, e.conflictOf) && el("button", { type: "button", class: "second", onclick: () => openEntry(e.conflictOf) }, "See the other version"),
@@ -40,7 +39,7 @@ export function entryPage(id) {
       e.labels.length > 0 && row("Tags", el("span", { class: "tags" }, e.labels.map((l) => el("button", { type: "button", class: "tag", onclick: () => showLabel(l) }, l))))),
     e.text && el("p", { class: "text" }, e.text),
     list.length > 0 && [el("h2", {}, count(list.length, "result")), el("ul", { class: "rows results" }, list.map((x) => { const t = testById(x.test, extra), li = resultRow({ name: x.name, sub: [t && t.name.toLowerCase() !== x.name.toLowerCase() ? t.name : null, x.note].filter(Boolean).join(". "), x, go: () => openTest(x.test) }); if (x.conflictOf) li.prepend(flag("Second version")), li.append(settle(x)); return li; }))],
-    e.files?.length > 0 && [el("h2", {}, count(e.files.length, "file")), el("ul", { class: "rows" }, e.files.map((f) => el("li", {}, el("button", { type: "button", onclick: () => visit(filePage(f)) }, el("span", { class: "title" }, f.name), el("span", { class: "hint" }, size(f.size))), !searched.has(f.id) && readAttached(id, f))))],
+    e.files?.length > 0 && [el("h2", {}, count(e.files.length, "file")), el("ul", { class: "rows" }, e.files.map((f) => el("li", {}, el("button", { type: "button", onclick: () => visit(filePage(f)) }, el("span", { class: "title" }, f.name), el("span", { class: "hint" }, `${size(f.size)}${searched.has(f.id) ? "" : ". Not read yet"}`))))), unread.length > 0 && el("button", { type: "button", class: "second", onclick: () => editEntry(editable(records(), id), null, { read: true }) }, unread.length > 1 ? `Read ${unread.length} files now` : "Read now")],
     el("div", { class: "ends" }, el("button", { type: "button", class: "main", onclick: () => editEntry(editable(records(), id)) }, "Edit"),
       sure("Delete", `This deletes the record${list.length ? ` and its ${count(list.length, "result")}` : ""} on all your devices.`, async () => { await app.keeper.save((x) => { deleteEntry(x, id, seen); }); return () => returnTo({ drop: true }); }))] };
 }

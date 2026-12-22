@@ -33,7 +33,7 @@ main { max-width: 36rem; min-height: 100vh; min-height: 100dvh; margin: 0 auto; 
 .sheet { flex: 1; min-width: 0; }
 @media (max-width: 39.99rem) {
   .open .sheet { padding-bottom: calc(env(safe-area-inset-bottom) + 6.5rem); }
-  .open .tabs { position: fixed; z-index: 5; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; white-space: nowrap; padding: .3rem env(safe-area-inset-right) calc(env(safe-area-inset-bottom) + .3rem) env(safe-area-inset-left); background: #0a5c50; }
+  .open .tabs { position: fixed; z-index: 5; inset: auto 0 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; white-space: nowrap; padding: .3rem env(safe-area-inset-right) calc(env(safe-area-inset-bottom) + .3rem) env(safe-area-inset-left); background: #0a5c50; }
   .open .tabs > * { display: grid; justify-items: center; gap: .1rem; padding: .35rem 0; border-radius: .7rem; background: none; color: #d5ebe4; font: 500 .8125rem/1.2 system-ui, sans-serif; }
   .open .tabs > [aria-current] { background: none; color: #93efc8; font-weight: 700; }
   .open .tabs .icon { display: block; }
@@ -145,6 +145,7 @@ legend { padding: 0; margin: 1rem 0 .5rem; font: 600 1.125rem/1.3 ui-rounded, sy
 .touch-only { display: none; min-width: 2.75rem; } @media (pointer: coarse) { .touch-only { display: block; } }
 
 /* checking a document */
+.rows > li.file { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .6rem .25rem; margin-bottom: .5rem; } .file > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .strip { min-height: 2.5rem; margin: 0 0 .5rem; } .strip canvas { display: block; width: 100%; max-height: 5.5rem; object-fit: contain; object-position: left; background: #fff; border: 1px solid var(--line); border-radius: .4rem; }
 .tick { margin: .5rem 0 0; } .tick[aria-pressed="true"] { background: var(--mint); color: #0b2c33; }
 .why p { margin: 0 0 .25rem; } .bulk p { margin: .25rem 0 .5rem; font-weight: 600; } progress { width: 100%; height: .6rem; accent-color: var(--mint); }

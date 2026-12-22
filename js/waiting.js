@@ -35,5 +35,5 @@ export function settle(r, draft, { text = "", texts = text && draft.files.length
   const w = waitingById(r, draft.id), more = w && leftWaiting(w, new Set([...(draft.had || []), ...draft.files.map((f) => f.id)]));   // pages joined to it since: not checked yet
   saveEntry(r, draft, draft.seen);
   if (more && !r.items[more.id]) putItem(r, more);
-  if (r.items[draft.id]?.type === "entry") for (const f of draft.files) if (texts[f.id]) setText(r, f.id, draft.id, texts[f.id]);
+  if (r.items[draft.id]?.type === "entry") for (const f of draft.files) if (f.id in texts) setText(r, f.id, draft.id, texts[f.id]);
 }
