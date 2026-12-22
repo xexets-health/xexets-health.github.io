@@ -72,6 +72,19 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
       const r = await js("b('Add a note').click(); put(0,'half'); await demo.keeper.lock(); await demo.drive.remove('records.bin'); await unlock(); const a=h(); b('Put back').click(); await until(()=>h()!==a); return [a, h(), document.querySelector('textarea')?.value]");
       assert.deepEqual(r, ["The records file is missing", "New note", "half"]);
     }),
+    t.test("work begun before locking doesn't change the screen after opening again", async (t) => {
+      const js = await page(t);
+      const r = await js("b('Settings').click(); await until(()=>h()==='Settings'); b('Change password').click(); put(0,'demo-lantern-orbit-kiosk'); put(1,'marble-tundra-pickle'); put(2,'marble-tundra-pickle'); const W=demo.drive.write.bind(demo.drive); let go; const g=new Promise(r=>go=r); demo.drive.write=async(...a)=>{const r=await W(...a); if(a[0]==='vault.json') await g; return r}; send(); await until(()=>demo.drive.files.get('vault.json').etag!=='v2' && demo.drive.history.get('vault.json').length>1); await demo.keeper.lock(); await until(()=>document.querySelector('form')); await unlock('marble-tundra-pickle'); b('Add a note').click(); put(0,'typing'); go(); await w(500); return [h(), document.querySelector('textarea')?.value]");
+      assert.deepEqual(r, ["New note", "typing"]);
+    }),
+    t.test("notes kept from an earlier password are mentioned before removing this device's data", async (t) => {
+      const js = await page(t);
+      assert.match(await js("Object.defineProperty(demo.keeper,'archived',{value:{at:new Date().toISOString()},configurable:true}); b('Settings').click(); await until(()=>h()==='Settings'); b('Remove my data').click(); return text()"), /earlier password will be lost/);
+    }),
+    t.test("a failed sign-out still leads to the lock screen", async (t) => {
+      const js = await page(t);
+      assert.equal(await js("demo.signin.signOut=async()=>{throw new Error('x')}; b('Settings').click(); await until(()=>h()==='Settings'); b('Remove my data').click(); b('Remove my data').click(); await w(2500); return !!document.querySelector('.sheet form')"), true);
+    }),
     t.test("locking during a password reset stays on the lock screen", async (t) => {
       const js = await page(t);
       const r = await js("b('Settings').click(); await until(()=>h()==='Settings'); b('My password was').click(); put(0,'demo-lantern-orbit-kiosk'); put(1,'marble-tundra-pickle'); put(2,'marble-tundra-pickle'); send(); await until(()=>document.querySelector('.code')); const g=[...document.querySelectorAll('.code li')].map(x=>x.textContent); b('I have it').click(); [...document.querySelectorAll('.sheet label')].forEach((l,i)=>put(i,g[l.textContent.match(/\\\\d+/)[0]-1])); const L=demo.drive.list.bind(demo.drive); demo.drive.list=async(f)=>{await w(500);return L(f)}; send(); await until(()=>demo.keeper.vault.previous.length); await w(300); await demo.keeper.lock(); await w(2500); return [h(), demo.keeper.unlocked]".replaceAll("\\\\", "\\"));

@@ -33,7 +33,7 @@ export function form(action, work, ...children) {
     e.preventDefault();
     if (busy) return;
     busy = true; go.setAttribute("aria-busy", "true"); go.setAttribute("aria-disabled", "true"); error.textContent = "";
-    try { await work(); } catch (x) { if (f.isConnected) { error.textContent = x.message; } }
+    try { await step(work); } catch (x) { if (f.isConnected) { error.textContent = x.message; } }
     finally { busy = false; go.removeAttribute("aria-busy"); go.removeAttribute("aria-disabled"); }
   } }, ...children, error, go);
   return f;
@@ -44,13 +44,15 @@ export function action(label, work, cls = "") {
   const b = el("button", { type: "button", class: cls, onclick: async () => {
     if (b.getAttribute("aria-busy")) return;
     b.setAttribute("aria-busy", "true"); error.textContent = "";
-    try { await work(); } catch (x) { error.textContent = x.message; } finally { b.removeAttribute("aria-busy"); }
+    try { await step(work); } catch (x) { error.textContent = x.message; } finally { b.removeAttribute("aria-busy"); }
   } }, label);
   return el("div", { class: "action" }, b, error);
 }
 
 /** Set by the app: may this screen be shown now? Stops work that ends after locking from bringing records back. */
-export const guard = { allows: () => true };
+export const guard = { allows: () => true, turn: 0 };
+/** Runs work(). If it returns a function, that shows the next screen, unless the app was locked since. */
+export async function step(work) { const { turn } = guard, next = await work(); if (typeof next === "function" && turn === guard.turn) await next(); }
 
 /** screen: { title, tabs: [{ label, current, go }], body, locked }. Replaces everything on the page. */
 export function show({ title, tabs, body, locked = false }) {

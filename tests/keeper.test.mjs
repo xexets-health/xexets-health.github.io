@@ -311,3 +311,71 @@ test("a draft from before a reset on this device is still there afterwards", asy
   const { mac } = await ready(); mac.draft = () => ({ text: "x" }); await mac.saveDraft(); mac.draft = () => null;
   await mac.prepareReset(P1, P2); await mac.commitReset(); await mac.lock(); await mac.start(); await mac.unlockPassword(P2); assert.deepEqual(await mac.loadDraft(), { text: "x" });
 });
+
+// ------------------------------------------------------------------ found by the recheck
+const blobKey = (b) => Buffer.from(b.slice(4, 8)).toString("hex");
+
+test("choosing an older key file by mistake can be undone", async () => {
+  const { drive, mac } = await ready(); await add(mac, "one"); await mac.prepareReset(P1, P2); await mac.commitReset(); await mac.lock();
+  drive.restore("vault.json", 0);
+  const k = device(drive, mac.disk); await k.start(); await k.useOneDriveVault(); await k.start(); await k.unlockPassword(P1);
+  assert.equal(k.trouble.code, "older-key"); assert.equal(k.canGoBack, true);
+  await k.goBack(); assert.equal(k.unlocked, false); assert.equal(await k.start(), "locked"); await k.unlockPassword(P2);
+  assert.equal(k.trouble, null); assert.deepEqual(texts(k), ["one"]); assert.equal(k.canGoBack, false);
+});
+
+test("a made-up key file in OneDrive can't make this device throw away its own", async () => {
+  const { drive, mac } = await ready(); await add(mac, "one"); await mac.lock();
+  const other = new FakeDrive(), x = device(other); await x.start(); await x.prepare(P3); await x.finishSetup();
+  const real = vaultIn(drive); await drive.write("vault.json", writeVault({ ...vaultIn(other), vaultId: real.vaultId, revision: 99 }), drive.files.get("vault.json").etag);
+  const k = device(drive, mac.disk); assert.equal(await k.start(), "locked"); await assert.rejects(k.unlockPassword(P1), code("auth")); assert.equal(k.canGoBack, true);
+  await k.goBack(); assert.equal(await k.start(), "locked"); await k.unlockPassword(P1); assert.deepEqual(texts(k), ["one"]);
+});
+
+test("after a normal reset elsewhere, the old key file goes once the records have opened", async () => {
+  const { drive, mac } = await ready(), phone = device(drive); await phone.start(); await phone.unlockPassword(P1); await phone.lock();
+  await mac.prepareReset(P1, P2); await mac.commitReset();
+  await phone.start(); assert.equal(phone.canGoBack, true); await phone.unlockPassword(P2);
+  assert.equal(phone.canGoBack, false); assert.equal(await phone.disk.get("archives"), undefined);
+});
+
+test("a reset interrupted here and finished elsewhere keeps this device's unsent note", async () => {
+  const { drive, mac } = await ready(), phone = device(drive); await phone.start(); await phone.unlockPassword(P1);
+  let cut = false; drive.fault = (op, p) => (cut && p === "records.bin" ? "before" : null);
+  cut = true; assert.equal((await add(phone, "unsent")).sent, false);
+  await phone.prepareReset(P1, P2); await phone.commitReset().catch(() => {}); await phone.lock(); drive.fault = () => null;
+  await mac.lock(); await mac.start(); await mac.unlockPassword(P2); await mac.finishingReset; assert.deepEqual(vaultIn(drive).previous, []);
+  await phone.start(); await phone.unlockPassword(P2); if (phone.archived) await phone.openArchive(P2);
+  assert.deepEqual(texts(phone), ["unsent"]);
+});
+
+test("a device copy locked with the key before is archived with the key that opens it", async () => {
+  const { drive, mac } = await ready(), phone = device(drive); await phone.start(); await phone.unlockPassword(P1);
+  drive.fault = (op, p) => (op === "write" && p === "records.bin" ? "before" : null); await add(phone, "unsent"); drive.fault = () => null; await phone.lock();
+  const old = [await phone.disk.get("device"), await phone.disk.get("unsent")];
+  await mac.prepareReset(P1, P2); const stop = (op, p) => (op === "write" && p === "records.bin" ? "before" : null); drive.fault = stop; await mac.commitReset().catch(() => {}); drive.fault = () => null;
+  await phone.disk.set("vault", drive.files.get("vault.json").bytes); await phone.disk.set("device", old[0]); await phone.disk.set("unsent", old[1]);   // adopted, then closed before unlocking
+  await mac.lock(); await mac.start(); await mac.unlockPassword(P2); await mac.finishingReset;
+  const k = device(drive, phone.disk); await k.start(); await k.unlockPassword(P2); await k.openArchive(P2); assert.deepEqual(texts(k), ["unsent"]);
+});
+
+test("a second archive for the same key doesn't replace the first", async () => {
+  const { drive, mac } = await ready(), phone = device(drive); await phone.start(); await phone.unlockPassword(P1); const v0 = drive.files.get("vault.json").bytes;
+  await mac.prepareReset(P1, P2); await mac.commitReset(); await add(phone, "first"); await phone.lock();
+  await phone.start(); await phone.useOneDriveVault().catch(() => {}); const v1 = drive.files.get("vault.json");
+  await drive.write("vault.json", writeVault({ ...readVault(v0), revision: 50 }), v1.etag); await phone.start(); await phone.unlockPassword(P1).catch(() => {}); await phone.lock();
+  await drive.write("vault.json", writeVault({ ...readVault(v1.bytes), revision: 60 }), drive.files.get("vault.json").etag); await phone.start(); await phone.unlockPassword(P2);
+  for (let i = 0; i < 4 && phone.archived; i++) await phone.openArchive(P1).catch(() => phone.openArchive(P2)); assert.deepEqual(texts(phone), ["first"]);
+});
+
+test("a damaged key file in OneDrive is noticed and can be put back", async () => {
+  const { drive, mac } = await ready(); await mac.lock(); await drive.write("vault.json", new Uint8Array([1, 2]), drive.files.get("vault.json").etag);
+  const k = device(drive, mac.disk); assert.equal(await k.start(), "vault-missing"); await k.putVaultBack(); assert.equal(await k.start(), "locked");
+});
+
+test("records that can't be opened, with no copy and no backup: start with empty ones, keeping the file", async () => {
+  const { drive } = await ready(), f = drive.files.get("records.bin"); await drive.write("records.bin", new Uint8Array(300).fill(7), f.etag);
+  const k = device(drive); await k.start(); await k.unlockPassword(P1); assert.ok(k.trouble); assert.equal(k.canRestoreHere, false);
+  await k.startEmpty(); assert.equal(k.trouble, null); assert.equal((await add(k, "x")).sent, true);
+  assert.ok([...drive.files].some(([p, x]) => p.startsWith("aside/") && x.bytes.length === 300));
+});

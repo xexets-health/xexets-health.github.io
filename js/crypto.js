@@ -44,6 +44,9 @@ const keyTag = async (master) => (await secretKey(master, NONE, "hr/v1/key-id"))
 /** Says which master key locked a file, without revealing it. 8 hex characters. */
 export async function keyId(master) { checkKey(master); return [...await keyTag(master)].map((b) => b.toString(16).padStart(2, "0")).join(""); }
 
+/** The ID of the key a file was sealed with. */
+export const sealedWith = (blob) => [...blob.slice(4, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
 const join = (...parts) => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;

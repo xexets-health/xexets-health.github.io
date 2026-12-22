@@ -1,7 +1,7 @@
 // Keeps one complete copy of the app itself on the device, so it opens without a connection.
 // Records never pass through here, and neither does anything sent to Microsoft.
 // VERSION and FILES are written by scripts/stamp.mjs.
-const VERSION = "records-e8fa04167c57";
+const VERSION = "records-deb79b822f0a";
 const FILES = {
   "./": "sha256-wE/+pONRyRpiEjzF/r7ZDxRtSXOVz5K5QhfEY7gb+44=",
   "app.css": "sha256-eWmjvQp8Kap98Oa5IoByBXoAYo2Pvjcx6mm2l0n3lQg=",
@@ -9,17 +9,17 @@ const FILES = {
   "icons/icon-180.png": "sha256-wb3yBHw2xcMU2qcyqT5Q/LwMAHKwY17+TjYIngeARq8=",
   "icons/icon-192.png": "sha256-pdFDNrcrU2wQne0nsdJ6nzYoNavYIRGtzCkN444GHXY=",
   "icons/icon-512.png": "sha256-D3j3y5ueuiczp63UT4Y5X6r3tlTa/rv1V7MRcKCH44Y=",
-  "js/app.js": "sha256-4NCSoZ5vk/1B4+T7bVMLGl5z9RPtyUXr/tIDbFgws50=",
-  "js/crypto.js": "sha256-SPoBEpGtP1sli/louFZmAdV+XLXFL5Ycb+uZWGfV0/s=",
-  "js/keeper.js": "sha256-8iXrmsPFJi632aFdk2S7MAZXKdtvRUdIqfOpgO7Pt/Y=",
+  "js/app.js": "sha256-QJy2MlsGD5yENek48iY+OORWzP62zH/PtVyz4a8T+Dc=",
+  "js/crypto.js": "sha256-WRbDJtDbl4KjKO5V1eUFdZsFF2chIuGA9T9LXRCLTpI=",
+  "js/keeper.js": "sha256-bFaBzxa55IiQGuYQsjp9ebFQoHjTJ8tKpYK5tqmrxgE=",
   "js/local.js": "sha256-d2Phaq9T3uFM+MTXwum2cBiPeQXwHrZLngQXDAi2820=",
   "js/notes.js": "sha256-iDmFn+mx6nBvsJmGuJ3bN0jOG+/pJP5Pq/IWnWuMuvA=",
   "js/onedrive.js": "sha256-IZY2P3cYQ2ADWHWu/SmjkZ/5aYym1e3hwgG+YQBDBwo=",
   "js/passkey.js": "sha256-KewEPY1ygBZkeDW0MMrRHmSZ/VgUQIiX+VUfJf5HD2I=",
-  "js/records.js": "sha256-SjZr9ZRrmbwHAXYyoCls8gcGffKJi1sKHkCE3WzGy0s=",
+  "js/records.js": "sha256-TS80+5FbgWLpiMV25Ej3BqsRETLQD8Tyw3IWjOfGkkk=",
   "js/secrets.js": "sha256-1qX72x/QRqgd3G/NSSHH6u1p8b1tOqhVbF59gN4Y0zE=",
   "js/session.js": "sha256-J6JjUhTSxn6T7qQ/9SNn0TtOFdNWCkJBhE+S99DkK80=",
-  "js/ui.js": "sha256-jg9T2pHVmNiRmQ+RMsFP07+/Gs02D6/PZhUC4RNNUKY=",
+  "js/ui.js": "sha256-0rhv/Sqwh3U5U8VlmrUOh2ppcWAvp0HiEYDDwmr9Gh8=",
   "js/vault.js": "sha256-XGwKdoCBp3vvJ5qN8b2KNQ90/jV7amVctXN8HH2YcRc=",
   "js/words.js": "sha256-u2BJLQKvAvKOYBRqmqLdd2CQv/J7M+qMDfKGECBMOHU=",
   "manifest.webmanifest": "sha256-ChIe/WuorQTOtISmT28m2ZqbzFgxWmaNBWT2eQjowyU=",

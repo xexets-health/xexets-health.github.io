@@ -331,3 +331,38 @@ test("setup stops when only backups are left, and starting again keeps them", as
   await setUpVault({ drive: w.drive, vault: v2.vault, master: v2.master, setAside: true });
   assert.equal((await w.drive.list("backups")).length, 0); assert.ok((await w.drive.list("aside")).length >= 1);
 });
+
+// ------------------------------------------------------------------ found by the recheck
+const lose = (w) => { w.drive.fault = (op, p) => (op === "write" && p === "records.bin" ? "after" : null); };
+const remove = (w, s, text) => s.save((r) => { deleteItem(r, Object.values(r.items).find((i) => i.text === text).id, new Date(w.t += 1000).toISOString()); });
+
+test("a note whose save lost its reply stays deleted, even after a restart", async () => {
+  for (const restart of [false, true]) {
+    const w = await world(), a = await loaded(w.device()); lose(w); await w.add(a, "gone"); w.drive.fault = () => null;
+    const b = restart ? w.device(a.disk) : a; if (restart) { w.drive.offline = true; await b.load(); w.drive.offline = false; }
+    await remove(w, b, "gone"); await b.load(); assert.deepEqual(texts(await loaded(w.device())), []);
+  }
+});
+
+test("editing twice around a lost reply isn't a conflict", async () => {
+  const w = await world(), a = await loaded(w.device()); await w.add(a, "v1"); lose(w); await w.edit(a, "v1", "v2"); w.drive.fault = () => null;
+  await w.edit(a, "v2", "v3"); assert.deepEqual(texts(await loaded(w.device())), ["v3"]);
+});
+
+test("a real edit elsewhere still beats a deletion after a lost reply", async () => {
+  const w = await world(), a = await loaded(w.device()); lose(w); await w.add(a, "v1"); w.drive.fault = () => null;
+  await w.edit(await loaded(w.device()), "v1", "edited elsewhere"); await remove(w, a, "v1"); await a.load();
+  assert.deepEqual(texts(await loaded(w.device())), ["edited elsewhere"]);
+});
+
+test("saving during a repair is refused, not dropped", async () => {
+  const w = await world(), a = await loaded(w.device()); await w.add(a, "one"); await w.drive.remove("records.bin");
+  let go; w.drive.hold = new Promise((r) => { go = r; }); const fixing = a.restoreMissing(); await new Promise((r) => setTimeout(r, 10));
+  await assert.rejects(w.add(a, "two")); w.drive.hold = null; go(); await fixing; await w.add(a, "three"); assert.deepEqual(texts(await loaded(w.device())), ["one", "three"]);
+});
+
+test("a backup dated in the future doesn't stop weekly backups", async () => {
+  const w = await world(), a = await loaded(w.device()); await w.add(a, "0"); const t = w.t; w.t += 3650 * DAY; await w.add(a, "future"); w.t = t;
+  for (let i = 0; i < 5; i++) { w.t += 8 * DAY; await w.add(a, `${i}`); }
+  assert.ok((await a.listBackups()).filter((b) => Date.parse(b.made) <= w.t).length >= 5);
+});

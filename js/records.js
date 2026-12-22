@@ -11,6 +11,7 @@ const MESSAGES = {
   missing: "The records file is missing from OneDrive.",
   rollback: "OneDrive has an older copy of your records than this device.",
   "newer-format": "These records were saved by a newer version of the app. Reload to update.",
+  busy: "The records are being repaired. Try again in a moment.",
   closed: "The records are locked.",
   exists: "There is already a vault in this OneDrive.",
   leftover: "OneDrive has encrypted records, but the file that unlocks them is missing.",
@@ -111,7 +112,9 @@ export async function setUpVault({ drive, vault, master, setAside = false }) {
  * the network is doing. So after every wait, network code merges into the current records and never puts back older ones.
  */
 export class RecordStore {
-  records = null; unsent = false; rollback = null; backupProblem = false; retired = false;
+  records = null; unsent = false; rollback = null; backupProblem = false; retired = false; replacing = false;
+  /** Versions sent without hearing back. If OneDrive turns out to have one, it is what later changes started from. */
+  #tried = [];
   #base = null; #etag = null; #seen = null; #queue = Promise.resolve(); #disk = Promise.resolve(); #read = false;
 
   /** olds: earlier master keys, while an exposed-password reset is finishing. */
@@ -134,8 +137,6 @@ export class RecordStore {
   }
 
   // ---------------------------------------------------------------- this device's copy
-  /** What another key's device copy holds: { base, mine }. */
-  static async readDevice(master, blob) { return JSON.parse(new TextDecoder().decode(await open(master, "device", "records", blob))); }
   async #fromDevice() {
     if (this.#read) return;
     const seen = await this.local.get("seen"), blob = await this.local.get("device");
@@ -143,15 +144,16 @@ export class RecordStore {
     // Unreadable means another vault's or damaged. Keeper archives another vault's copy before getting here.
     if (blob) try { d = JSON.parse(new TextDecoder().decode(await this.#open("device", "records", blob))); } catch { /* OneDrive has the real one */ }
     this.#seen = seen?.vaultId === this.vaultId ? seen : null;
-    if (d) { this.#base = d.base; this.#etag = d.etag; this.unsent = !!d.mine; this.records = d.mine || d.base; }
+    if (d) { this.#base = d.base; this.#etag = d.etag; this.#tried = d.tried || []; this.unsent = !!d.mine; this.records = d.mine || d.base; }
     this.#read = true;
+    if (d && hex(blob.slice(4, 8)) !== await keyId(this.master)) await this.#toDevice().catch(() => {});   // from before a reset: the older key won't be around for long
   }
   /** Writes run in order, each storing the newest state. */
   #toDevice() {
     const p = this.#disk.then(async () => {
       if (this.retired) throw new RecordsError("closed");   // a newer store has taken over this device's copy
       const unsent = this.unsent, seen = this.#seen;
-      await this.local.set("device", await seal(this.master, "device", "records", encode({ base: this.#base, etag: this.#etag, mine: unsent ? this.records : null })));
+      await this.local.set("device", await seal(this.master, "device", "records", encode({ base: this.#base, etag: this.#etag, mine: unsent ? this.records : null, tried: this.#tried })));
       await this.local.set("unsent", unsent);
       if (seen) await this.local.set("seen", seen);
     });
@@ -176,8 +178,10 @@ export class RecordStore {
   #saw(doc) { this.#seen = { vaultId: this.vaultId, revision: doc.revision, tag: doc.tags.at(-1) }; }
 
   /** Takes in OneDrive's copy, keeping whatever hasn't been sent. */
-  #take(doc, etag, base = this.#base) {
+  #take(doc, etag) {
     let conflicts = [];
+    const arrived = this.#tried.findLast((t) => doc.tags.includes(t.tags.at(-1))), base = arrived || this.#base;
+    this.#tried = [];
     if (this.unsent) { const m = mergeRecords(base || emptyRecords(), this.records, doc); this.records = m.records; conflicts = m.conflicts; }
     else this.records = doc;
     this.#base = doc; this.#etag = etag; this.#saw(doc);
@@ -200,6 +204,7 @@ export class RecordStore {
   /** change(records) edits a copy. The change is kept on this device even when it can't be sent: check `sent`. */
   async save(change) {
     this.#stillOpen();
+    if (this.replacing) throw new RecordsError("busy");
     const next = structuredClone(this.records);
     change(next);
     this.records = next; this.unsent = true;
@@ -222,6 +227,8 @@ export class RecordStore {
     while (clashes < 6) {
       const before = this.#base, mine = this.records, tag = hex(randomBytes(4));
       const next = { ...mine, revision: Math.max(this.#seen?.revision || 0, before?.revision || 0) + 1, tags: [...mine.tags, tag].slice(-TAGS) };
+      this.#tried = [...this.#tried, next].slice(-3);
+      await this.#toDevice().catch(() => {});   // before sending, in case the app closes before the reply
       try {
         this.#etag = await this.drive.write(FILE, await seal(this.master, "records", "main", encode(next)), this.#etag);
       } catch (e) {
@@ -233,6 +240,7 @@ export class RecordStore {
         await this.#toDevice().catch(() => {});
         continue;
       }
+      this.#tried = [];
       if (this.records !== mine) {   // changed again meanwhile: send that too
         this.records = { ...this.records, revision: next.revision, tags: next.tags }; this.#base = next; this.#saw(next); force = false;
         await this.#toDevice().catch(() => {});
@@ -251,10 +259,13 @@ export class RecordStore {
   }
 
   // ---------------------------------------------------------------- when something is wrong
+  /** Repairs replace everything, so nothing may be saved while one runs. */
+  #repair(work) { return this.#serial(async () => { this.replacing = true; try { return await work(); } finally { this.replacing = false; } }); }
+
   /** Replaces what is in OneDrive. If that fails, this device goes back to what it had. */
   async #replace(records, base, etag) {
     const was = { records: this.records, unsent: this.unsent, rollback: this.rollback }, wasBase = this.#base, wasEtag = this.#etag, wasSeen = this.#seen;
-    this.records = records; this.#base = base; this.#etag = etag; this.unsent = true;
+    this.records = records; this.#base = base; this.#etag = etag; this.#tried = []; this.unsent = true;
     try { await this.#send(true); }
     catch (e) { Object.assign(this, was); this.#base = wasBase; this.#etag = wasEtag; this.#seen = wasSeen; await this.#toDevice().catch(() => {}); throw e; }
   }
@@ -267,7 +278,7 @@ export class RecordStore {
   }
 
   resolveRollback(choice) {
-    return this.#serial(async () => {
+    return this.#repair(async () => {
       const r = this.rollback;
       if (!r) return;
       const tags = joinTags(r.doc.tags, this.records.tags, this.#seen ? [this.#seen.tag] : []);
@@ -279,11 +290,14 @@ export class RecordStore {
 
   /** Puts this device's copy back when records.bin has gone or can't be opened. */
   restoreMissing() {
-    return this.#serial(async () => {
+    return this.#repair(async () => {
       if (!this.records) throw new RecordsError("missing");
       await this.#replace(this.records, this.#base, await this.#standing());
     });
   }
+
+  /** When there is nothing left to restore. The unreadable file is kept in aside/. */
+  startEmpty() { return this.#repair(async () => this.#replace(emptyRecords(), emptyRecords(), await this.#standing())); }
 
   // ---------------------------------------------------------------- backups
   /** Oldest first. made comes from the name: a reset rewrites the files, which changes OneDrive's own date. */
@@ -299,7 +313,7 @@ export class RecordStore {
   }
 
   restoreBackup(name) {
-    return this.#serial(async () => {
+    return this.#repair(async () => {
       const doc = await this.openBackup(name);
       if (this.records) await this.#snapshot(this.records);
       const tags = joinTags(doc.tags, this.records?.tags || [], this.#seen ? [this.#seen.tag] : []);
@@ -316,8 +330,10 @@ export class RecordStore {
   /** A failed backup never stops a save, and old backups go only once a new one has been read back. */
   async #weekly(doc) {
     try {
-      if (this.now() < (await this.local.get("nextBackup") || 0)) return;
-      const latest = (await this.listBackups()).at(-1), due = latest ? Date.parse(latest.made) + WEEK : 0;
+      const next = await this.local.get("nextBackup") || 0;
+      if (this.now() < next && next <= this.now() + WEEK) return;
+      // A device whose clock was wrong may have dated one in the future.
+      const latest = (await this.listBackups()).filter((b) => Date.parse(b.made) <= this.now()).at(-1), due = latest ? Date.parse(latest.made) + WEEK : 0;
       if (this.now() >= due) {
         await this.#snapshot(doc);
         for (const b of (await this.listBackups()).slice(0, -KEEP)) await this.drive.remove(`backups/${b.name}`);

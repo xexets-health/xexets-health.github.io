@@ -17,6 +17,6 @@ export async function demo(events, kind) {
     await k.lock();
   }
   const keeper = new Keeper({ drive, local, passkeys, ...events });
-  globalThis.demo = { drive, local, keeper };
+  globalThis.demo = { drive, local, keeper, signin };
   return { keeper, signin, local };
 }
