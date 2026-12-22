@@ -4,7 +4,7 @@
 export LC_ALL=C
 allow='^(\.gitignore|\.nojekyll|\.githooks/pre-commit|README\.md|LICENSE|package(-lock)?\.json|manifest\.webmanifest'
 allow="$allow|[a-z0-9-]+\.(html|css|js)|js/([a-z0-9-]+/)*[a-z0-9-]+\.js|scripts/[a-z0-9-]+\.(sh|mjs)"
-allow="$allow|tests/[a-z0-9-]+(\.test)?\.mjs|tests/vectors\.json|vendor/[a-z0-9._-]+\.(js|mjs|wasm)|vendor/LICENSES\.md"
+allow="$allow|tests/[a-z0-9-]+(\.test)?\.mjs|tests/vectors\.json|vendor/[a-z0-9._-]+\.(js|mjs|wasm)|vendor/(eng|ita)\.traineddata\.gz|vendor/LICENSES\.md"
 allow="$allow|mac/Package\.swift|mac/Sources/([A-Za-z0-9-]+/)+[A-Za-z0-9-]+\.swift|icons/icon-(180|192|512)\.png)\$"
 if [ "$1" = --all ]; then list() { git ls-files -z; }; else list() { git diff --cached --name-only --diff-filter=d -z; }; fi
 list >/dev/null || exit 2

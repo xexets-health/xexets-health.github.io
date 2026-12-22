@@ -7,7 +7,7 @@ const files = new Set(["./"]);
 const add = (p) => {
   if (files.has(p)) return;
   files.add(p);
-  if (/\.js$/.test(p) && !p.startsWith("vendor/")) for (const [, from] of read(p).toString().matchAll(/^import [^"]*"([^"]+)"/gm)) add(new URL(from, new URL(p, "http://x/")).pathname.slice(1));
+  if (/\.js$/.test(p) && !p.startsWith("vendor/")) for (const [, a, b] of read(p).toString().matchAll(/^import [^"]*"([^"]+)"|new URL\("(\.\/[a-z-]+\.js)", import\.meta\.url\)/gm)) add(new URL(a || b, new URL(p, "http://x/")).pathname.slice(1));
 };
 for (const [, p] of read("index.html").toString().matchAll(/(?:src|href)="([^"]+)"/g)) add(p);
 for (const i of JSON.parse(read("manifest.webmanifest")).icons) add(i.src);

@@ -1,7 +1,7 @@
 // Shows an attachment inside the app. Nothing decrypted is written to the device, and close() lets go of all of it.
 import { el, p } from "./ui.js";
+import { openPdf } from "./pages.js";
 
-const LIB = "../vendor/pdf-6.5.438.min.mjs", WORKER = new URL("../vendor/pdf.worker-6.5.438.min.mjs", import.meta.url).href, DECODERS = new URL("../vendor/", import.meta.url).href;
 const SHARP = 2.5, MAX_PIXELS = 12e6;   // iPhones refuse larger canvases
 
 function image(bytes, kind, name) {
@@ -11,17 +11,12 @@ function image(bytes, kind, name) {
   return { node: box, close: () => { img.removeAttribute("src"); box.replaceChildren(); URL.revokeObjectURL(url); } };
 }
 
-async function pdf(bytes, alive) {
-  const lib = await import(LIB);
-  lib.GlobalWorkerOptions.workerSrc = WORKER;
-  // No scripts, no forms, no links: only the pages as pictures. useWasm: the page's own rules don't allow it.
-  const task = lib.getDocument({ data: bytes, isEvalSupported: false, enableXfa: false, useWasm: false, wasmUrl: DECODERS, useSystemFonts: true, stopAtErrors: false });
-  let closed = false, watch = null;
+async function pdfPages(bytes, alive) {
+  let closed = false, watch = null, pdf = null;
   const pages = new Map();   // canvas -> { n, w, h, want, shown, busy, task }
-  const close = () => { closed = true; watch?.disconnect(); for (const x of pages.values()) x.task?.cancel(); for (const c of box.querySelectorAll("canvas")) c.width = c.height = 0; box.replaceChildren(); return task.destroy().catch(() => {}); };
+  const close = () => { closed = true; watch?.disconnect(); for (const x of pages.values()) x.task?.cancel(); for (const c of box.querySelectorAll("canvas")) c.width = c.height = 0; box.replaceChildren(); return pdf?.close(); };
   const box = el("div", { class: "pages" });
-  let doc;
-  try { doc = await task.promise; } catch (e) { await close(); throw new Error(e?.name === "PasswordException" ? "This PDF has a password of its own, so the app can't show it." : "This PDF can't be shown. It may be damaged."); }
+  const { lib, doc } = pdf = await openPdf(bytes);
   /** Brings one page to the state wanted, however often that changes meanwhile: PDF.js can't draw twice on one canvas at once. */
   async function settle(canvas) {
     const s = pages.get(canvas);
@@ -53,4 +48,4 @@ async function pdf(bytes, alive) {
 }
 
 /** -> { node, close }. bytes are used up. alive() is false once nobody is waiting for it any more. */
-export const view = async (bytes, { kind, name }, alive = () => true) => (kind === "pdf" ? pdf(bytes, alive) : image(bytes, kind, name));
+export const view = async (bytes, { kind, name }, alive = () => true) => (kind === "pdf" ? pdfPages(bytes, alive) : image(bytes, kind, name));
