@@ -1,0 +1,57 @@
+// Attachments: PDFs and photos, encrypted before they leave the device. Their names are kept only inside the records.
+import { seal, open, randomBytes, sealedWith, keyId } from "./crypto.js";
+
+export const LIMIT = 100 * 1000 * 1000;
+const FOLDER = "files", KEEP_DAYS = 90, ONE_GO = 4_000_000;
+const path = (id) => `${FOLDER}/${id}.bin`;
+export class FileError extends Error { constructor(text, code) { super(text); this.name = "FileError"; this.code = code; } }
+
+/** What the contents say it is: "pdf", an image type, or null. The name isn't trusted. */
+export function fileKind(b) {
+  const starts = (...x) => x.every((v, i) => b[i] === v), word = (from, to) => String.fromCharCode(...b.slice(from, to));
+  if (word(0, 1024).includes("%PDF-")) return "pdf";
+  if (starts(0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
+  if (word(4, 8) === "ftyp" && ["heic", "heix", "hevc", "hevx", "mif1", "msf1", "heim", "heis"].includes(word(8, 12))) return "image/heic";
+  return null;
+}
+
+/** Encrypts and sends a file. The entry may mention it only once this has returned. */
+export async function sendFile(drive, master, { name, bytes }, onProgress = () => {}) {
+  if (!bytes.length) throw new FileError(`“${name}” is empty.`);
+  if (bytes.length > LIMIT) throw new FileError(`“${name}” is larger than 100 MB.`);
+  const kind = fileKind(bytes), size = bytes.length;
+  if (!kind) throw new FileError(`“${name}” isn't a PDF, JPG, PNG or HEIC file.`);
+  const id = [...randomBytes(16)].map((b) => b.toString(16).padStart(2, "0")).join(""), blob = await seal(master, FOLDER, id, bytes);
+  if (blob.length <= ONE_GO) await drive.write(path(id), blob); else await drive.uploadLarge(path(id), blob, (sent) => onProgress(sent / blob.length));
+  onProgress(1);
+  return { id, name: String(name).slice(0, 200), kind, size };
+}
+
+export async function fetchFile(drive, master, { id, name }) {
+  const f = await drive.read(path(id));
+  if (!f) throw new FileError(`“${name}” is missing from OneDrive. Look in OneDrive's recycle bin for a file called ${id}.bin.`, "missing");
+  try { return await open(master, FOLDER, id, f.bytes); }
+  catch { throw new FileError(`“${name}” can't be opened. The file in OneDrive is damaged or uses a different key.`, "damaged"); }
+}
+
+/** Files sent with an earlier key, by a device that didn't know about a reset yet. */
+export async function relockFiles(drive, master, ids, keys) {
+  const id = await keyId(master);
+  for (const file of new Set(ids)) {
+    const f = await drive.read(path(file));
+    if (!f || sealedWith(f.bytes) === id) continue;
+    for (const k of keys) {
+      let bytes;
+      try { bytes = await open(k, FOLDER, file, f.bytes); } catch { continue; }
+      await drive.write(path(file), await seal(master, FOLDER, file, bytes), f.etag);
+      break;
+    }
+  }
+}
+
+export const filesIn = (doc) => Object.values(doc?.items || {}).flatMap((i) => (i.files || []).map((f) => f.id));
+/** Removes files nothing has mentioned for a long time. used: every ID that is still mentioned anywhere. */
+export async function removeFiles(drive, used, now) {
+  for (const f of await drive.list(FOLDER)) if (!used.has(f.name.replace(/\.bin$/, "")) && now - Date.parse(f.changed) > KEEP_DAYS * 86400000) await drive.remove(path(f.name.replace(/\.bin$/, "")));
+}

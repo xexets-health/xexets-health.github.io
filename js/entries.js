@@ -153,3 +153,19 @@ export function checkResult(r, result) {
   if (last && last.n > 0 && value.number > 0 && Math.max(last.n / value.number, value.number / last.n) > FAR) add("last", `This is more than ${FAR} times different from the last one, on ${showDate(last.date)}.`);
   return out;
 }
+
+// ------------------------------------------------------------------ unfinished forms
+/** Drafts from before there were forms were plain notes: { id, changed, text }. */
+export const openDraft = (d) => (d.form ? d : { form: "entry", id: d.id, kind: "note", date: showDate(localDay(new Date())), title: "", labels: [], place: "", person: "", text: d.text, files: [], results: [], seen: d.changed ? { [d.id]: d.changed } : {} });
+/** Did this draft reach the records after all, before the app closed? */
+export function isSaved(r, d) {
+  const copy = structuredClone(r);
+  try { if (d.form === "health") saveHealth(copy, d, d.seen); else saveEntry(copy, d, d.seen); } catch { return false; }
+  return !!copy.items[d.id] && same(copy.items, r.items);
+}
+/** For a draft that can't be opened because another one is: a note holding everything typed. */
+export function draftAsNote(value) {
+  const d = openDraft(value), rows = (d.results || []).filter((x) => !blank(x)).map((x) => [x.name, x.raw, x.unit, x.range && `(${x.range})`, x.note].filter(Boolean).join(" "));
+  const lines = [d.name, d.dose, d.how, d.reaction, d.since, d.until, d.date, d.place, d.person, d.text, ...rows].filter(Boolean);
+  return { type: "entry", kind: "note", date: localDay(new Date()), dateIs: "", title: `Unfinished: ${d.title || HEALTH[d.type] || KINDS[d.kind] || KINDS.note}`, labels: d.labels || [], place: "", person: "", text: lines.join("\n"), files: d.files || [] };
+}

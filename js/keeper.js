@@ -5,6 +5,8 @@ import { open, randomBytes, sealedWith, VaultError } from "./crypto.js";
 import { RecordStore, setUpVault, hasLeftovers, putAside, mergeRecords, startedFrom, emptyRecords, putItem } from "./records.js";
 import { ConflictError } from "./onedrive.js";
 import { drafts } from "./local.js";
+import { sendFile, fetchFile, relockFiles, removeFiles, filesIn } from "./files.js";
+import { draftAsNote } from "./entries.js";
 import { Session } from "./session.js";
 import { createPasskey, getPrf } from "./passkey.js";
 
@@ -41,8 +43,8 @@ export class Keeper {
   #turn = 0; #pending = null; #pendingPasskey = null; #refreshing = Promise.resolve(); #closing = Promise.resolve(); #olds = [];
   #vaultProblem = null; #opening = false; #fresh = false; #keepDraft = true;
 
-  constructor({ drive, local, passkeys = { create: createPasskey, get: getPrf }, refreshWait = 1500, session = {}, onLocked = () => {} }) {
-    Object.assign(this, { drive, local, passkeys, refreshWait });
+  constructor({ drive, local, passkeys = { create: createPasskey, get: getPrf }, refreshWait = 1500, session = {}, onLocked = () => {}, now = Date.now }) {
+    Object.assign(this, { drive, local, passkeys, refreshWait, now });
     this.session = new Session({ ...session, onLock: () => (this.#keepDraft ? this.saveDraft() : null), onLocked: () => { this.#forget(); onLocked(); } });
   }
 
@@ -174,17 +176,48 @@ export class Keeper {
       throw new VaultError("key");
     };
     try {
-      if (a.device) {
-        const d = await read(a.device, "device", "records"), known = a.vaultId === this.vault.vaultId;
+      const d = a.device && await read(a.device, "device", "records"), value = a.draft && await read(a.draft, "draft", DRAFT);
+      const there = new Set(filesIn(this.records)), files = [...filesIn(d?.mine || d?.base).filter((id) => !there.has(id)), ...(value?.files || []).map((f) => f.id)];
+      await relockFiles(this.drive, this.session.master, files, keys);
+      if (d) {
+        const known = a.vaultId === this.vault.vaultId;
         if (!known || a.all || d.mine) await this.save((r) => { r.items = mergeRecords(known && !a.all ? startedFrom(d, r.tags) : emptyRecords(), d.mine || d.base, r).records.items; });
       }
-      if (a.draft) {
-        const value = await read(a.draft, "draft", DRAFT);
-        if (value && !await this.loadDraft()) await drafts(this.local, this.session.master).save(DRAFT, value);
-        else if (value?.text) await this.save((r) => { putItem(r, { type: "note", text: value.text }); });
+      if (value) {
+        if (!await this.loadDraft()) await drafts(this.local, this.session.master).save(DRAFT, value);
+        else await this.save((r) => { putItem(r, draftAsNote(value)); });
       }
     } finally { for (const k of keys) k.fill(0); }
     await this.#keepArchives(this.#archives.filter((x) => x.id !== a.id));
+  }
+
+  // ---------------------------------------------------------------- attachments
+  /** Sends a file at once, so locking while the form is open loses nothing. */
+  async attach(file, onProgress) {
+    this.#need();
+    const turn = this.#turn, master = this.session.master.slice();
+    try {
+      const f = await sendFile(this.drive, master, file, onProgress);
+      if (turn !== this.#turn) throw new KeeperError("locked");
+      return f;
+    } finally { master.fill(0); }
+  }
+  async openFile(f) {
+    this.#need();
+    const turn = this.#turn, bytes = await fetchFile(this.drive, this.session.master, f);
+    if (turn !== this.#turn) { bytes.fill(0); throw new KeeperError("locked"); }
+    return bytes;
+  }
+  /** Tidying, only when everything is certain: any doubt or error means nothing is removed. */
+  async removeUnused() {
+    this.#need();
+    await this.sync();
+    if (this.unsent || this.trouble || this.source !== "onedrive" || this.vault.previous.length || this.#archives.length) return;
+    const used = new Set(filesIn(this.records)), draft = await this.loadDraft();
+    for (const f of [...(this.draft()?.files || []), ...(draft?.files || [])]) used.add(f.id);
+    for (const b of await this.listBackups()) for (const id of filesIn(await this.store.openBackup(b.name))) used.add(id);
+    this.#need();
+    await removeFiles(this.drive, used, this.now());
   }
 
   /** The newest vault.json, as long as it still uses the key this device is unlocked with. */
@@ -257,7 +290,7 @@ export class Keeper {
       await this.#limit(this.#closing);
       check();
       this.last && (this.last.retired = true);
-      store = new RecordStore({ drive: this.drive, local: this.local, master, vaultId: this.vault.vaultId, olds });
+      store = new RecordStore({ drive: this.drive, local: this.local, master, vaultId: this.vault.vaultId, olds, now: this.now });
       const trouble = await this.#load(store);
       check();
       this.store = this.last = store; this.trouble = trouble; this.#olds = olds;
