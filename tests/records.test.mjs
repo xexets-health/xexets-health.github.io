@@ -366,3 +366,10 @@ test("a backup dated in the future doesn't stop weekly backups", async () => {
   for (let i = 0; i < 5; i++) { w.t += 8 * DAY; await w.add(a, `${i}`); }
   assert.ok((await a.listBackups()).filter((b) => Date.parse(b.made) <= w.t).length >= 5);
 });
+
+test("a deleted note stays deleted however many sends failed after the one that arrived", async () => {
+  const w = await world(), a = await loaded(w.device()); lose(w); await w.add(a, "gone");
+  w.drive.offline = true; for (let i = 0; i < 6; i++) await w.add(a, `offline ${i}`); await remove(w, a, "gone");
+  w.drive.offline = false; w.drive.fault = () => null; await a.load();
+  const t = texts(await loaded(w.device())); assert.equal(t.includes("gone"), false); assert.equal(t.length, 6);
+});

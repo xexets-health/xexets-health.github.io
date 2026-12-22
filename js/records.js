@@ -68,6 +68,11 @@ function newest(a, b) {
   for (const [id, i] of Object.entries(a.items)) if (!items[id] || i.changed >= items[id].changed) items[id] = i;
   return items;
 }
+/** What later changes were really made from: the known version, or one sent without a reply that did arrive after all. */
+export function startedFrom({ base, tried = [] }, tags) {
+  const arrived = tried.findLast((t) => tags.includes(t.tag));
+  return arrived ? { ...(base || emptyRecords()), items: { ...base?.items, ...arrived.items } } : base;
+}
 const joinTags = (...lists) => [...new Set(lists.flat())];
 
 function parse(bytes) {
@@ -113,7 +118,7 @@ export async function setUpVault({ drive, vault, master, setAside = false }) {
  */
 export class RecordStore {
   records = null; unsent = false; rollback = null; backupProblem = false; retired = false; replacing = false;
-  /** Versions sent without hearing back. If OneDrive turns out to have one, it is what later changes started from. */
+  /** Versions sent without hearing back, as { tag, items } with only what differs from base. */
   #tried = [];
   #base = null; #etag = null; #seen = null; #queue = Promise.resolve(); #disk = Promise.resolve(); #read = false;
 
@@ -180,7 +185,7 @@ export class RecordStore {
   /** Takes in OneDrive's copy, keeping whatever hasn't been sent. */
   #take(doc, etag) {
     let conflicts = [];
-    const arrived = this.#tried.findLast((t) => doc.tags.includes(t.tags.at(-1))), base = arrived || this.#base;
+    const base = startedFrom({ base: this.#base, tried: this.#tried }, doc.tags);
     this.#tried = [];
     if (this.unsent) { const m = mergeRecords(base || emptyRecords(), this.records, doc); this.records = m.records; conflicts = m.conflicts; }
     else this.records = doc;
@@ -227,7 +232,8 @@ export class RecordStore {
     while (clashes < 6) {
       const before = this.#base, mine = this.records, tag = hex(randomBytes(4));
       const next = { ...mine, revision: Math.max(this.#seen?.revision || 0, before?.revision || 0) + 1, tags: [...mine.tags, tag].slice(-TAGS) };
-      this.#tried = [...this.#tried, next].slice(-3);
+      const known = before?.items || {};
+      this.#tried = [...this.#tried, { tag, items: Object.fromEntries(Object.entries(next.items).filter(([id, i]) => !same(i, known[id]))) }].slice(-TAGS);
       await this.#toDevice().catch(() => {});   // before sending, in case the app closes before the reply
       try {
         this.#etag = await this.drive.write(FILE, await seal(this.master, "records", "main", encode(next)), this.#etag);

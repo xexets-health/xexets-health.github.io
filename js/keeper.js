@@ -2,7 +2,7 @@
 import { createVault, unlockWithPassword, unlockWithRecovery, unlockWithPasskey, changePassword, replaceRecovery, addPasskey, removePasskey,
   startReset, previousMasters, readVault, writeVault, b64, unb64 } from "./vault.js";
 import { open, randomBytes, sealedWith, VaultError } from "./crypto.js";
-import { RecordStore, setUpVault, hasLeftovers, putAside, mergeRecords, emptyRecords, putItem } from "./records.js";
+import { RecordStore, setUpVault, hasLeftovers, putAside, mergeRecords, startedFrom, emptyRecords, putItem } from "./records.js";
 import { ConflictError } from "./onedrive.js";
 import { drafts } from "./local.js";
 import { Session } from "./session.js";
@@ -162,8 +162,7 @@ export class Keeper {
     try {
       if (a.device) {
         const d = await read(a.device, "device", "records"), known = a.vaultId === this.vault.vaultId;
-        const sent = (r) => d.tried?.findLast((t) => r.tags.includes(t.tags.at(-1)));
-        if (!known || d.mine) await this.save((r) => { r.items = mergeRecords(known ? sent(r) || d.base : emptyRecords(), d.mine || d.base, r).records.items; });
+        if (!known || d.mine) await this.save((r) => { r.items = mergeRecords(known ? startedFrom(d, r.tags) : emptyRecords(), d.mine || d.base, r).records.items; });
       }
       if (a.draft) {
         const value = await read(a.draft, "draft", DRAFT);
