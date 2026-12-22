@@ -2,13 +2,17 @@
 import { el, p, field, form, action, choice, sure, say } from "../ui.js";
 import { readValue, readDate, showDate } from "../values.js";
 import { TESTS, testById, matchTest, plainName, readUnit } from "../catalogue.js";
-import { KINDS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult, localDay } from "../entries.js";
+import { KINDS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult, localDay, entryById, setText } from "../entries.js";
+import { putItem } from "../records.js";
 import { read, places, FLAGS } from "../views.js";
-import { app, records, sections, formPage, returnTo, back, visit } from "./frame.js";
+import { app, records, sections, formPage, returnTo, back, visit, isWide } from "./frame.js";
 import { begin, touch, forget, finish, isDirty, isOpen, newId } from "./draft.js";
 import { openEntry } from "./rows.js";
 import { size } from "./entry.js";
 import { healthPage, PLURAL } from "./health.js";
+import { addButton } from "./review.js";
+import { original } from "./original.js";
+import { settle } from "../waiting.js";
 
 const PLACE = { lab: "Lab", measure: null, note: null }, PERSON = { visit: "Doctor", scan: "Doctor", letter: "From", vaccination: "Given by" }, SUGGESTED_TAGS = 8;
 const HINTS = { lab: "Values from a lab report", measure: "Blood pressure, weight, temperature", scan: "X-ray, ultrasound, MRI", visit: "What was said and decided", letter: "From a doctor or hospital", note: "Anything else", vaccination: "Vaccine and date" };
@@ -18,6 +22,7 @@ const isBlank = (x) => ![x.name, x.raw, x.unit, x.range, x.note].some((v) => Str
 
 // ------------------------------------------------------------------ Add
 sections.add = { label: "Add", pane: () => ({ title: "What are you adding?", body: [
+  addButton(), el("h2", {}, "Type it in"),
   el("ul", { class: "rows" }, Object.entries(KINDS).map(([kind, name]) => el("li", {}, el("button", { type: "button", onclick: () => editEntry({ form: "entry", id: newId(), kind, date: kind === "note" || kind === "measure" ? today() : "", dateIs: kind === "lab" ? "sample" : "", title: "", labels: [], place: "", person: "", text: "", files: [], results: [], seen: {} }) }, el("span", { class: "title" }, name), el("span", { class: "hint" }, HINTS[kind]))))),
   el("h2", {}, "Health summary"),
   el("ul", { class: "rows" }, Object.entries(HEALTH).map(([type, name]) => el("li", {}, el("button", { type: "button", onclick: () => editHealth({ form: "health", type, id: newId(), seen: {} }) }, el("span", { class: "title" }, name)))))] }) };
@@ -98,6 +103,10 @@ function resultsField(d) {
     const input = (key, label, props = {}) => { const f = bind(x, key, label, { autocapitalize: "none", ...props, oninput: () => { changed(key); } }); f.input.addEventListener("change", () => whenReleased(() => check(true))); return f; };
     const name = input("name", "Test", { list: "test-names", autocapitalize: "sentences" }), value = input("raw", "Value", { inputmode: "decimal" }), unit = input("unit", "Unit"), range = input("range", "Range"), note = input("note", "Note");
     note.node.hidden = !x.note;
+    // From a document: its picture, why it needs a look, and the user's tick.
+    const said = d.review && x.at ? (x.why || []).filter((w) => !/^(Choose which|“.*two ways)/.test(w)) : [];
+    const tick = d.review && x.at && el("button", { type: "button", class: "second tick", onclick: () => { x.checked = !x.checked; mark(); touch(); } });
+    const mark = () => { if (tick) { tick.setAttribute("aria-pressed", String(!!x.checked)); tick.textContent = x.checked ? "✓ Checked" : "Matches the original"; } progress(); };
     // The number keyboard has no letters or "<".
     const letters = el("button", { type: "button", class: "show touch-only", "aria-label": "Use letters for this value", onclick: () => { const on = value.input.inputMode === "decimal"; value.input.inputMode = on ? "text" : "decimal"; letters.textContent = on ? "123" : "abc"; value.input.focus(); } }, "abc");
     value.node.querySelector(".box").append(letters);
@@ -108,6 +117,7 @@ function resultsField(d) {
       if (key === "name") { delete x.test; delete x.own; delete x.choosing; }
       if (key === "raw") delete x.decimal;
       if (key === "unit") x.suggested = false;
+      if (tick && key !== "note" && !x.checked) { x.checked = true; mark(); }   // typed by the user, so looked at
       const t = key === "name" && test();
       if (key === "name" && (!x.unit || x.suggested)) { const u = t ? usualUnit(t.id, d.place) : ""; if (u !== x.unit) { x.unit = unit.input.value = u; } x.suggested = !!u; }
       if (d.results.at(-1) === x && !isBlank(x)) { d.results.push(emptyRow()); box.append(row(d.results.at(-1))); numbers(); }
@@ -142,12 +152,27 @@ function resultsField(d) {
     const warningsFor = (x, t) => { let date = ""; try { date = d.date.trim() ? readDate(d.date, new Date()) : localDay(records().items[d.id]?.created || new Date()); } catch { /* said when saving */ } return checkResult(records(), { ...x, test: t?.id || `test:${plainName(x.name)}`, entry: d.id, date }); };
     const extraNote = el("button", { type: "button", class: "plain", onclick: () => { note.node.hidden = false; extraNote.hidden = true; note.input.focus(); } }, "Add a note");
     extraNote.hidden = !!x.note;
-    const node = el("fieldset", { class: "result" }, el("legend", { class: "unseen" }), el("div", { class: "cells" }, name.node, value.node, unit.node, range.node), note.node, status,
-      el("div", { class: "row-ends" }, extraNote, el("button", { type: "button", class: "plain", onclick: () => { const i = d.results.indexOf(x); d.results.splice(i, 1); node.remove(); if (!d.results.length || !isBlank(d.results.at(-1))) { d.results.push(emptyRow()); box.append(row(d.results.at(-1))); } numbers(); touch(); (box.children[Math.min(i, box.children.length - 1)].querySelector("input")).focus(); } }, "Remove", el("span", { class: "unseen" }))));
+    const node = el("fieldset", { class: "result" }, el("legend", { class: "unseen" }), tick && el("div", { class: "strip", "data-row": x.id }), el("div", { class: "cells" }, name.node, value.node, unit.node, range.node), note.node, status, said.length > 0 && el("div", { class: "warn why" }, said.map((w) => p(w))), tick,
+      el("div", { class: "row-ends" }, extraNote, el("button", { type: "button", class: "plain", onclick: () => { const i = d.results.indexOf(x); d.results.splice(i, 1); node.remove(); if (!d.results.length || !isBlank(d.results.at(-1))) { d.results.push(emptyRow()); box.append(row(d.results.at(-1))); } numbers(); progress(); touch(); (box.children[Math.min(i, box.children.length - 1)].querySelector("input")).focus(); } }, "Remove", el("span", { class: "unseen" }))));
     node.recheck = () => check(true); node.number = () => { node.querySelector("legend").textContent = `Result ${n()}`; node.querySelector(".row-ends > :last-child .unseen").textContent = ` result ${n()}`; };
     const ends = node.querySelector(".row-ends"); ends.hidden = isBlank(x);
-    check(!isBlank(x));
+    check(!isBlank(x)); if (tick) { mark(); node.addEventListener("focusin", () => d.review.look?.(x.at)); }
+    node.mark = mark; node.sureOf = () => !!tick && !x.checked && x.clear && !!test() && !warningsFor(x, test()).some((w) => !w.info); node.row = x;
     return node;
+  }
+  const bulk = el("div", { class: "bulk" });
+  /** How many rows are still to be checked; real text lets the clear ones be approved together. */
+  function progress() {
+    if (!d.review || !box.children.length) return;
+    const nodes = [...box.children].filter((c) => c.sureOf), todo = d.results.filter((x) => x.at && !x.checked && !isBlank(x)).length, easy = d.review.sure ? nodes.filter((c) => c.sureOf()) : [];
+    bulk.replaceChildren(p(todo ? `${todo} of ${d.results.filter((x) => x.at && !isBlank(x)).length} still to compare with the original.` : "Every row is checked."), easy.length > 0 && el("button", { type: "button", class: "second", onclick: () => { for (const c of easy) { c.row.checked = true; c.mark(); } touch(); } }, `Approve ${easy.length} clear ${easy.length === 1 ? "row" : "rows"}`) || "");
+  }
+  const left = el("div", {});
+  function drawLeft() {
+    left.replaceChildren(...(d.review?.left.length ? [el("h2", {}, "Not understood"), ...d.review.left.map((l) => el("div", { class: "result" }, el("div", { class: "strip", "data-row": l.id }), p(l.text), el("div", { class: "row-ends" }, el("button", { type: "button", class: "plain", onclick: () => {
+      const x = { ...emptyRow(), id: `${d.id}-${l.id}`, raw: l.text, at: l.at, origin: d.review.sure ? "pdf" : "tesseract" }, picture = left.querySelector(`[data-row="${l.id}"]`).firstChild;
+      d.review.left = d.review.left.filter((y) => y !== l); d.results.splice(-1, 0, x); box.insertBefore(row(x), box.lastChild); if (picture) box.querySelector(`[data-row="${x.id}"]`).append(picture); numbers(); drawLeft(); progress(); touch(); box.children[d.results.indexOf(x)].querySelector("input").focus();
+    } }, "Add as a row"), el("button", { type: "button", class: "plain", onclick: () => { d.review.left = d.review.left.filter((y) => y !== l); drawLeft(); touch(); } }, "Not a result"))))] : []));
   }
   const numbers = () => { for (const c of box.children) c.number(); again.hidden = d.results.some((x) => !isBlank(x)); };
   const last = entries(records()).filter((e) => e.kind === d.kind && e.id !== d.id && !e.conflictOf && resultsOf(records(), e.id).length).sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -156,8 +181,8 @@ function resultsField(d) {
     d.results = [...resultsOf(records(), from.id).filter((x) => !x.conflictOf).map((x) => ({ ...emptyRow(), name: x.name, unit: x.unit, test: x.test, ...(own(x) && !testById(x.test, extra) ? { own: true } : {}) })), emptyRow()];
     box.replaceChildren(...d.results.map(row)); numbers(); touch(); box.querySelectorAll(".result input")[1].focus();
   } }, "Same tests as last time"));
-  box.replaceChildren(...d.results.map(row)); numbers();
-  return { node: el("fieldset", {}, el("legend", {}, "Results"), names, again, box, el("p", { class: "hint" }, "Type everything as it is on the report. Return moves to the next box.")), recheck: () => { for (const c of box.children) c.recheck(); } };
+  box.replaceChildren(...d.results.map(row)); numbers(); drawLeft(); progress();
+  return { node: el("fieldset", {}, el("legend", {}, "Results"), names, bulk, again, box, left, el("p", { class: "hint" }, "Type everything as it is on the report. Return moves to the next box.")), recheck: () => { for (const c of box.children) c.recheck(); } };
 }
 
 /** Return moves to the next box, and from the last one to Save. */
@@ -198,22 +223,25 @@ async function save(d, fields, work, next) {
 // ------------------------------------------------------------------ a record
 export function editEntry(d, message) {
   if (!app.keeper.unlocked) return;
-  const exists = d.id in d.seen, kind = KINDS[d.kind] ? d.kind : "note", known = places(records()), warnings = el("div", { class: "warnings", role: "alert" });
+  const exists = !!entryById(records(), d.id), again = isOpen(d) && isDirty(), kind = KINDS[d.kind] ? d.kind : "note", known = places(records()), warnings = el("div", { class: "warnings", role: "alert" });
   d.form = "entry";
   let accepted = "", since = 0, f = null;
   const button = () => f.querySelector(":scope > .main");
-  begin(d, { changed: !!message, touched: () => { if (accepted) { accepted = ""; warnings.replaceChildren(); button().textContent = "Save"; } } });
+  begin(d, { changed: !!message || again, touched: () => { if (accepted) { accepted = ""; warnings.replaceChildren(); button().textContent = "Save"; } } });
   const hasResults = kind === "lab" || kind === "measure" || d.results.some((x) => !isBlank(x)), results = hasResults && resultsField(d), tags = tagsField(d), files = filesField(d);
   const date = bind(d, "date", "Date", { hint: "Day first: 3/2/2024. A month (2/2024) or a year is fine too. Without one, the day you add it is used.", placeholder: "", autocapitalize: "none" });
   date.input.addEventListener("change", () => results?.recheck?.());
   const place = PLACE[kind] === null && !d.place ? null : bind(d, "place", PLACE[kind] || "Place", { list: "places" }), person = PERSON[kind] || d.person ? bind(d, "person", PERSON[kind] || "Doctor") : null;
   const text = bind(d, "text", kind === "note" ? "Note" : "Notes", { type: "textarea", rows: kind === "note" ? "8" : "3", autocorrect: "on", spellcheck: "true", ...(kind === "note" && !exists ? { autofocus: true } : {}) });
   const title = bind(d, "title", kind === "vaccination" ? "Vaccine" : "Title", { hint: kind === "vaccination" ? null : "Optional. Without one, the app makes one from what you type." });
-  const fields = el("div", {}, datalist("places", known), kind === "note" ? [title.node, text.node, date.node] : [title.node, date.node,
+  const type = d.from && choice("Type", Object.entries(KINDS), kind, (v) => { d.kind = v; touch(); editEntry(d); }).node, wide = d.review && isWide(), whole = d.review && el("div", {});
+  const fields = el("div", {}, datalist("places", known), d.review && reviewNotice(d), d.review && !wide && el("details", { ontoggle: (e) => { if (e.target.open) beside.show(); } }, el("summary", {}, "Show the whole document"), whole), type, kind === "note" ? [title.node, text.node, date.node] : [title.node, date.node,
     kind === "lab" && choice("This is the date of", [["sample", "The sample"], ["report", "The report"]], d.dateIs || "sample", (v) => { d.dateIs = v; touch(); }).node], place?.node, person?.node, results?.node, kind !== "note" && text.node, files.node, tags.node);
   f = moveOnReturn(form("Save", async () => {
     tags.commit(); results?.recheck?.();
     if (files.sending.size) throw new Error("A file is still being sent. Wait until it's done.");
+    const unchecked = d.review ? d.results.filter((x) => x.at && !x.checked && !isBlank(x)) : [];
+    if (unchecked.length) { f.querySelector(`.strip[data-row="${unchecked[0].id}"]`)?.scrollIntoView({ block: "center" }); throw new Error(`Check every row against the original first. ${unchecked.length} to go.`); }
     if (kind === "note" && !d.text.trim() && !d.title.trim() && !d.files.length) throw new Error("Write something first.");
     if (kind === "vaccination" && !d.title.trim()) throw new Error("Which vaccine was it?");
     const now = records(), trial = structuredClone(now), draft = { ...d, results: d.results.filter((x) => !isBlank(x)) };
@@ -224,9 +252,28 @@ export function editEntry(d, message) {
     if (odd.length && accepted !== key) {
       accepted = key; since = Date.now(); warnings.replaceChildren(p("Compare with the report before saving:"), el("ul", {}, odd.map((t) => el("li", {}, t)))); button().textContent = "Save anyway"; return;
     }
-    return save(d, fields, (r) => { saveEntry(r, draft, d.seen); }, () => { returnTo(); if (!exists || !document.querySelector(".facts")) openEntry(d.id); });
+    return save(d, fields, (r) => { saveChecked(r, draft); }, () => { returnTo({ drop: !!d.from }); if (!exists || !document.querySelector(".facts")) openEntry(d.id); });
   }, fields, warnings));
-  formPage(exists ? `Edit ${KINDS[kind].toLowerCase()}` : `New ${KINDS[kind].toLowerCase()}`, [message && p(message), f, back("Cancel", () => leave((m) => editEntry(d, m)))]);
+  formPage(exists ? `Edit ${KINDS[kind].toLowerCase()}` : `New ${KINDS[kind].toLowerCase()}`, [message && p(message), f, back("Cancel", () => leave((m) => editEntry(d, m)))], wide ? whole : null);
+  if (!d.review) return;
+  const beside = original(d, f, whole);
+  Object.defineProperty(d.review, "look", { configurable: true, enumerable: false, value: (at) => { const side = wide && whole.closest(".side"), n = whole.querySelectorAll("canvas, img")[d.review.pages.indexOf(`${at.file}:${at.page}`)]; if (side && n && !d.review.turns[`${at.file}:${at.page}`]) side.scrollTop = n.offsetTop + at.y * n.clientHeight - side.clientHeight / 3; } });
+  if (wide) beside.show();
+}
+
+/** What was found out about the document as a whole. */
+const samePerson = (a, b) => plainWords(a) === plainWords(b), plainWords = (s) => s.split(/\s+/).map(plainName).filter(Boolean).sort().join(" ");
+function reviewNotice(d) {
+  const v = d.review, before = records().items.patients?.value || [];
+  return el("div", { class: "notice" }, p(v.sure ? "Read from the PDF's own text. Compare it with the original before saving." : "Read from a picture, so a digit can be wrong even where it looks right. Compare each row with its picture, and check the date and the lab too."),
+    v.patient && p(`Name on the document: ${v.patient}.`, before.length > 0 && !before.some((x) => samePerson(x, v.patient)) && el("strong", {}, " This isn't the name on earlier reports. Is it someone else's?")),
+    !v.dated && p("No certain date was found. Type it, or leave it empty to use the day the document was added."), v.there > 0 && p(`${v.there} ${v.there === 1 ? "result is" : "results are"} already in this record and left out here.`));
+}
+function saveChecked(r, draft) {
+  const v = draft.review;
+  if (draft.from) settle(r, draft, { text: v?.text }); else { saveEntry(r, draft, draft.seen); if (v?.text && draft.files.some((x) => x.id === v.files[0])) setText(r, v.files[0], draft.id, v.text); }
+  const known = r.items.patients?.value || [];
+  if (v?.patient && !known.some((x) => samePerson(x, v.patient))) putItem(r, { type: "setting", id: "patients", value: [...known, v.patient] });
 }
 
 // ------------------------------------------------------------------ allergies, medications, conditions

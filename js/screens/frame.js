@@ -5,7 +5,7 @@ import { el, p, show, guard } from "../ui.js";
 export const app = {};
 /** name -> { label, pane() }. Each screen file adds its own. */
 export const sections = {};
-const PLACES = ["overview", "timeline", "add", "tests"];
+const PLACES = ["overview", "timeline", "add", "tests", "review"];
 let section = "overview", trail = [], live = false, seen = "", fromSide = false;
 
 export const records = () => app.keeper.records;
@@ -18,7 +18,7 @@ export const tools = (at = "") => [{ label: "Search", icon: "search", current: a
 /** A page outside the lists, such as Settings. */
 export const page = (title, body, at = "") => { live = false; show({ title, tabs: tabs(), tools: tools(at), body }); };
 /** A form: no tabs, so nothing typed is left by accident. */
-export const formPage = (title, body) => { live = false; show({ title, body }); };
+export const formPage = (title, body, side = null) => { live = false; show({ title, body, side }); };
 
 const state = () => { const { keeper: k } = app; return JSON.stringify([k.records?.revision, k.records?.tags?.at(-1), k.unsent, k.problem, k.source, k.vault?.previous.length, k.resetProblem, !!k.archived, !!k.store?.backupProblem, k.trouble?.code]); };
 
