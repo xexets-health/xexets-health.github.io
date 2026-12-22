@@ -6,9 +6,9 @@ struct Vectors: Decodable {
     struct Password: Decodable { let text, salt, key: String; let iterations: Int }
     struct Secret: Decodable { let secret, salt, info, key: String }
     struct Wrap: Decodable { let master, key, label, data: String }
-    struct Seal: Decodable { let master, type, id, bytes, data: String }
+    struct Seal: Decodable { let master, type, id, keyId, bytes, data: String }
     struct Derived: Decodable { let secret, info, key: String }
-    let passkey: Derived, recovery: Derived
+    let passkey: Derived, recovery: Derived, previous: Derived
     let password: Password, secret: Secret, wrap: Wrap, seal: Seal
 }
 
@@ -53,6 +53,8 @@ check("secret key") { hex(secretKey(unhex(v.secret.secret), salt: unhex(v.secret
 check("passkey and recovery keys") {
     [v.passkey, v.recovery].allSatisfy { hex(secretKey(unhex($0.secret), salt: Data(), info: $0.info)) == $0.key }
 }
+check("key ID") { try keyId(master) == v.seal.keyId }
+check("previous key") { hex(try previousKey(unhex(v.previous.secret))) == v.previous.key }
 check("weak password setting refused") {
     [1, 599_999, 10_000_001, -1].allSatisfy { n in refuses(.format) { try passwordKey("x", salt: unhex(v.password.salt), iterations: n) } }
 }

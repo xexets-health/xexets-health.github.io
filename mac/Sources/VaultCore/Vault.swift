@@ -63,7 +63,20 @@ public func unwrapMaster(_ wrapped: Data, with key: Data, label: String) throws 
 private func fileKey(_ master: Data, _ type: String, _ id: String) -> Data {
     secretKey(master, salt: Data(), info: "hr/v1/file/\(type)/\(id)")
 }
-private func fileHeader(_ master: Data) -> Data { fileMagic + secretKey(master, salt: Data(), info: "hr/v1/key-id").prefix(4) }
+private func keyTag(_ master: Data) -> Data { secretKey(master, salt: Data(), info: "hr/v1/key-id").prefix(4) }
+private func fileHeader(_ master: Data) -> Data { fileMagic + keyTag(master) }
+
+/// Says which master key locked a file, without revealing it.
+public func keyId(_ master: Data) throws -> String {
+    try checkKey(master)
+    return keyTag(master).map { String(format: "%02x", $0) }.joined()
+}
+
+/// Unwraps an older master key while a reset is finishing.
+public func previousKey(_ master: Data) throws -> Data {
+    try checkKey(master)
+    return secretKey(master, salt: Data(), info: "hr/v1/previous")
+}
 
 public func seal(_ bytes: Data, master: Data, type: String, id: String) throws -> Data {
     try checkKey(master); try checkName(type); try checkName(id)

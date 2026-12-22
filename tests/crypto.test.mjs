@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { randomBytes, passwordKey, secretKey, wrapMaster, unwrapMaster, seal, open, passkeyKey, recoveryKey, VaultError } from "../js/crypto.js";
+import { randomBytes, passwordKey, secretKey, wrapMaster, unwrapMaster, seal, open, passkeyKey, recoveryKey, previousKey, keyId, VaultError } from "../js/crypto.js";
 
 const master = new Uint8Array(32).fill(7), key = new Uint8Array(32).fill(9), salt = new Uint8Array(16).fill(1);
 const text = new TextEncoder().encode("invented result 14,2 g/dL");
@@ -111,6 +111,12 @@ test("stored vectors", async () => {
   assert.equal(hex(await secretKey(unhex(v.secret.secret), unhex(v.secret.salt), v.secret.info)), v.secret.key);
   assert.equal(hex(await passkeyKey(unhex(v.passkey.secret))), v.passkey.key);
   assert.equal(hex(await recoveryKey(unhex(v.recovery.secret))), v.recovery.key);
+  assert.equal(await keyId(unhex(v.seal.master)), v.seal.keyId);
+  assert.equal(hex(await previousKey(unhex(v.previous.secret))), v.previous.key);
   assert.equal(hex(await unwrapMaster(unhex(v.wrap.data), unhex(v.wrap.key), v.wrap.label)), v.wrap.master);
   assert.equal(hex(await open(unhex(v.seal.master), v.seal.type, v.seal.id, unhex(v.seal.data))), v.seal.bytes);
+});
+
+test("the key ID in a file is the key's own", async () => {
+  assert.equal(hex((await seal(master, "files", "a", text)).slice(4, 8)), await keyId(master));
 });

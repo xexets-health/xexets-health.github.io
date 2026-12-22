@@ -36,6 +36,12 @@ export async function secretKey(secret, salt, info) {
 function checkSecret(secret, min) { if (!(secret instanceof Uint8Array) || secret.length < min) throw new VaultError("format"); }
 export async function passkeyKey(prf) { checkSecret(prf, 32); return secretKey(prf, NONE, "hr/v1/passkey"); }
 export async function recoveryKey(code) { checkSecret(code, 16); return secretKey(code, NONE, "hr/v1/recovery"); }
+/** Wraps an older master key with a newer one while a reset is finishing. */
+export async function previousKey(master) { checkKey(master); return secretKey(master, NONE, "hr/v1/previous"); }
+
+const keyTag = async (master) => (await secretKey(master, NONE, "hr/v1/key-id")).slice(0, 4);
+/** Says which master key locked a file, without revealing it. 8 hex characters. */
+export async function keyId(master) { checkKey(master); return [...await keyTag(master)].map((b) => b.toString(16).padStart(2, "0")).join(""); }
 
 const join = (...parts) => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -76,7 +82,7 @@ export async function unwrapMaster(wrapped, wrappingKey, label) {
 }
 
 const fileKey = (master, type, id) => secretKey(master, NONE, `hr/v1/file/${type}/${id}`);
-const fileHeader = async (master) => join(FILE, (await secretKey(master, NONE, "hr/v1/key-id")).slice(0, 4));
+const fileHeader = async (master) => join(FILE, await keyTag(master));
 
 export async function seal(master, type, id, bytes) {
   checkKey(master); checkName(type, id);
