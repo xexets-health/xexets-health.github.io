@@ -120,7 +120,7 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
       assert.deepEqual(r, [true, ["Tetanus", 0, false], "Timeline", true]);
     }),
     t.test("on a wide window, the list stays beside the open record, and narrowing it keeps the record", async (t) => {
-      const js = await page(t); await js.size(1200); await js("await w(100); go('Timeline'); go('Knee ultrasound')");
+      const js = await page(t); await js.size(1200); assert.equal(await js("await w(200); go('Overview'); return h()"), "Blood test, Laboratorio Aurora"); await js("go('Timeline'); go('Knee ultrasound')");
       assert.deepEqual(await js("const s=document.querySelector('.side'); return [h(), s.innerText.includes('Tetanus'), s.getBoundingClientRect().right<=document.querySelector('.sheet').getBoundingClientRect().left]"), ["Knee ultrasound", true, true]);
       assert.equal(await js("go('Tetanus'); return h()"), "Tetanus"); await js.size(390); assert.deepEqual(await js("await w(200); return [h(), !!document.querySelector('.side')]"), ["Tetanus", false]);
     }),
@@ -179,7 +179,7 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
     }),
     t.test("a test page: other unit, typed values beside converted ones, pin, and links to reports", async (t) => {
       const js = await page(t);
-      const r = await js("go('Tests'); go('Glucose'); const a=text(); fill('Unit','mmol/L'); const c=text(); go('Pin'); await until(()=>text().includes('Unpin')); const svg=!!document.querySelector('svg.chart .band'); go('2 May 2025'); return [a, c, svg, h(), rec().items['pin:glucose'].value]");
+      const r = await js("go('Tests'); go('Glucose'); const a=text(); fill('Unit','mmol/L'); const c=text(); go('Pin'); await until(()=>text().includes('Unpin')); const svg=!!document.querySelector('svg.chart .band') && document.querySelectorAll('svg.chart .grid').length>1 && [...document.querySelectorAll('svg.chart text')].some(t=>/^[\\d.]+$/.test(t.textContent)); go('2 May 2025'); return [a, c, svg, h(), rec().items['pin:glucose'].value]");
       assert.match(r[0], /5\.2 mmol\/L/); assert.match(r[0], /mg\/dL/); assert.match(r[1], /94 mg\/dL/); assert.deepEqual(r.slice(2), [true, "Blood test, Harbour Clinic", true]);
     }),
     t.test("attachments: add, open and remove; locking leaves nothing behind", async (t) => {

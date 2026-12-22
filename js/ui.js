@@ -85,10 +85,10 @@ let leave = null;
 export const onLeave = (f) => { leave = f; };
 const barButton = (t) => el("button", { type: "button", "aria-current": t.current ? "page" : null, onclick: t.go }, t.icon && icon(t.icon), el("span", {}, t.label));
 /**
- * screen: { title, tabs, tools: [{ label, icon, current, go }], side, body, locked, top, quiet }. Replaces everything on the page.
- * side: the list beside the open record. top: where to scroll to. quiet: an update, so the focus isn't moved to the title.
+ * screen: { title, up, tabs, tools: [{ label, icon, current, go }], side, body, locked, top, quiet }. Replaces everything on the page.
+ * up: the way back, above the title. side: the list beside the open record. top: where to scroll to. quiet: an update, so the focus isn't moved to the title.
  */
-export function show({ title, tabs, tools, side, body, locked = false, top = 0, quiet = false }) {
+export function show({ title, up, tabs, tools, side, body, locked = false, top = 0, quiet = false }) {
   if (!guard.allows(locked)) return;
   leave?.(); leave = null; guard.shown++;
   const main = document.getElementById("app");
@@ -97,7 +97,7 @@ export function show({ title, tabs, tools, side, body, locked = false, top = 0, 
   const heading = el("h1", { tabindex: "-1" }, title);
   const nav = tabs ? el("nav", { class: "tabs", "aria-label": "Sections" }, tabs.map(barButton)) : el("div", { class: "tabs" }, el("span", {}, "Health Records"));
   main.replaceChildren(...[tools && el("header", { class: "top" }, el("span", {}, "Health Records"), el("div", { class: "tools" }, tools.map(barButton))), nav,
-    el("div", { class: "desk" }, side && el("aside", { class: "side", "aria-label": "List" }, side), el("section", { class: "sheet" }, heading, body))].filter(Boolean));
+    el("div", { class: "desk" }, side && el("aside", { class: "side", "aria-label": "List" }, side), el("section", { class: "sheet" }, up, heading, body))].filter(Boolean));
   if (side) main.querySelector(".sheet").scrollTop = top; else scrollTo(0, top);
   if (!quiet) (main.querySelector("[autofocus]") || heading).focus({ preventScroll: true });
 }

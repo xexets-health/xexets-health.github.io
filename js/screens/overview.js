@@ -6,7 +6,7 @@ import { overview, lostResults } from "../views.js";
 import { app, sections, records, visit, goTo } from "./frame.js";
 import { testRow, card, openEntry } from "./rows.js";
 import { healthPage, describe } from "./health.js";
-import { lostPage } from "./entry.js";
+import { lostPage, entryPage } from "./entry.js";
 import { showKind } from "./timeline.js";
 
 const unfolded = new Set();
@@ -16,7 +16,7 @@ function pane() {
   const r = records(), o = overview(r), h = o.health, lost = lostResults(r).length, empty = !Object.values(r.items).some((i) => !i.deleted && i.type !== "setting");
   const line = (label, list, go) => el("button", { type: "button", onclick: go }, el("span", { class: "hint" }, label), el("span", { class: label === "Allergies" && list.length ? "strong" : "" }, list.length ? list.join("; ") : "None recorded"));
   const last = o.latest && `${showDate(o.latest.entry.date)}${o.latest.entry.place ? `, ${o.latest.entry.place}` : ""}. ${o.latest.results} ${o.latest.results === 1 ? "result" : "results"}, ${o.latest.flagged} flagged`;
-  return { title: "Overview", body: [app.notices(),
+  return { title: "Overview", first: o.latest && (() => entryPage(o.latest.entry.id)), body: [app.notices(),
     empty && [p("Nothing is recorded yet. Add a blood test, a visit or a note, and it will show up here."), el("button", { type: "button", class: "main", onclick: () => goTo("add") }, "Add the first one")],
     el("div", { class: "health" }, line("Allergies", h.allergies.map((i) => i.name), () => visit(() => healthPage("allergy"))), line("Medications", h.medications.map(describe), () => visit(() => healthPage("medication"))),
       line("Conditions", h.conditions.map((i) => i.name), () => visit(() => healthPage("condition"))), line("Vaccinations", h.vaccinations.map((e) => `${titleOf(e)}, ${showDate(e.date)}`), () => showKind("vaccination"))),

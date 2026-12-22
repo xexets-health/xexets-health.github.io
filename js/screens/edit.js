@@ -98,6 +98,7 @@ function resultsField(d) {
       const t = key === "name" && test();
       if (key === "name" && (!x.unit || x.suggested)) { const u = t ? usualUnit(t.id, d.place) : ""; if (u !== x.unit) { x.unit = unit.input.value = u; } x.suggested = !!u; }
       if (d.results.at(-1) === x && !isBlank(x)) { d.results.push(emptyRow()); box.append(row(d.results.at(-1))); numbers(); }
+      node.querySelector(".row-ends").hidden = isBlank(x);
       check(false);
     }
     function check(full) {
@@ -119,6 +120,7 @@ function resultsField(d) {
     const node = el("fieldset", { class: "result" }, el("legend", { class: "unseen" }), el("div", { class: "cells" }, name.node, value.node, unit.node, range.node), note.node, status,
       el("div", { class: "row-ends" }, extraNote, el("button", { type: "button", class: "plain", onclick: () => { const i = d.results.indexOf(x); d.results.splice(i, 1); node.remove(); if (!d.results.length || !isBlank(d.results.at(-1))) { d.results.push(emptyRow()); box.append(row(d.results.at(-1))); } numbers(); touch(); (box.children[Math.min(i, box.children.length - 1)].querySelector("input")).focus(); } }, "Remove", el("span", { class: "unseen" }))));
     node.recheck = () => check(true); node.number = () => { node.querySelector("legend").textContent = `Result ${n()}`; node.querySelector(".row-ends > :last-child .unseen").textContent = ` result ${n()}`; };
+    const ends = node.querySelector(".row-ends"); ends.hidden = isBlank(x);
     check(!isBlank(x));
     return node;
   }

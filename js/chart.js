@@ -27,7 +27,7 @@ export function layout(points, { w, h, left = 0, right = 0, top = 0, bottom = 0 
   return { dots, lines, bands, ticks: ticks(low, high).map((v) => ({ v, y: y(v) })), dates: ends.map((p) => ({ x: x(time(p.date)), text: showDate(p.date) })) };
 }
 
-const svg = (tag, attrs = {}, ...kids) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); n.append(...kids.flat()); return n; };
+const svg = (tag, attrs = {}, ...kids) => { const n = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); n.append(...kids.flat(Infinity)); return n; };
 const r1 = (n) => Math.round(n * 10) / 10;
 /** Shape as well as colour tells a flag: down for low, up for high, a diamond for marked, hollow for "<" and ">". */
 function mark({ x, y, flag, open }, s) {

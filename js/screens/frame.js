@@ -29,8 +29,8 @@ function paint({ top = 0, quiet = false } = {}) {
   const at = trail.at(-1), wide = isWide() && section !== "add", old = document.querySelector(".side"), sideTop = old?.dataset.of === section ? old.scrollTop : 0;
   const list = !at || wide ? sections[section].pane() : null, open = at ? at.draw() : null;
   const backTo = at && (!wide || trail.length > 1) && back("Back", goBack);
-  const own = open || (wide ? { title: list.title, body: p("Choose something from the list to see it here.") } : list);
-  show({ title: own.title, tabs: tabs(), tools: tools(open?.at), top, quiet, body: [backTo, own.body], side: wide ? el("div", { onclick: () => { fromSide = false; } }, list.body) : null });
+  const own = open || (wide ? list.first?.() || { title: list.title, body: p("Choose something from the list to see it here.") } : list);
+  show({ title: own.title, tabs: tabs(), tools: tools(open?.at), top, quiet, up: backTo, body: own.body, side: wide ? el("div", { onclick: () => { fromSide = false; } }, list.body) : null });
   const side = document.querySelector(".side");
   if (side) { side.dataset.of = section; side.scrollTop = sideTop; side.addEventListener("click", () => { fromSide = true; }, true); }
 }
