@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; connect-src https://login.microsoftonline.com https://graph.microsoft.com https://*.1drv.com https://*.microsoftpersonalcontent.com; frame-src https://login.microsoftonline.com; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
   <title>App check</title>
@@ -19,6 +19,15 @@
     <button id="forget">Forget</button>
     <p id="passkey" role="status"></p>
   </section>
+  <section>
+    <h2>OneDrive</h2>
+    <button id="signin">Sign in to Microsoft</button>
+    <button id="drive">Run OneDrive checks</button>
+    <p id="driveState" role="status"></p>
+    <ol id="results"></ol>
+    <p id="blocked"></p>
+  </section>
+  <script src="vendor/msal-browser-3.27.0.min.js"></script>
   <script type="module" src="js/check.js"></script>
 </body>
 </html>
