@@ -1,10 +1,10 @@
 // Keeps one complete copy of the app itself on the device, so it opens without a connection.
 // Records never pass through here, and neither does anything sent to Microsoft.
 // VERSION and FILES are written by scripts/stamp.mjs.
-const VERSION = "records-3d58326660e2";
+const VERSION = "records-59584a8f55d6";
 const FILES = {
   "./": "sha256-uTwq8p8l6L4oPRb5YY6UIaI5Qp4hB8d+CqV/NSaCUWo=",
-  "app.css": "sha256-2DpeJCXH+wTl636fVVpzYJxQK1+39K/HXlL/AjYKKvs=",
+  "app.css": "sha256-AaDTcMSnI6XMOlKLTtjaDpcVKWTrtfz50GO7bN0sKfU=",
   "config.js": "sha256-GM6y6Vqy4lkwJmRilYK5wCjcFp2OSpajrOcrULLjGEY=",
   "icons/icon-180.png": "sha256-wb3yBHw2xcMU2qcyqT5Q/LwMAHKwY17+TjYIngeARq8=",
   "icons/icon-192.png": "sha256-pdFDNrcrU2wQne0nsdJ6nzYoNavYIRGtzCkN444GHXY=",
