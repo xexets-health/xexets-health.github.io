@@ -38,17 +38,26 @@ export class Session {
     this.#last = this.now(); this.#schedule();
   }
 
+  /** Out of use: the minute starts, if it hasn't already. */
+  #leave() { if (this.#hiddenAt === null) { this.#hiddenAt = this.now(); this.#schedule(); } }
+
   hidden() {
-    if (!this.unlocked || this.#hiddenAt !== null) return;
+    if (!this.unlocked) return;
     this.onCover(true);
-    this.#hiddenAt = this.now(); this.#schedule();
+    this.#leave();
   }
 
-  async visible() {
+  /** Another window is in use, but this one may still be in sight (on a computer it usually is), so it isn't covered. */
+  blurred() { if (this.unlocked) this.#leave(); }
+
+  /** inUse: false when the page can be seen but another window is the one in use. */
+  async visible(inUse = true) {
     if (this.#locking) return this.#locking;
     if (!this.unlocked) return this.onCover(false);
     if (this.#expired()) return this.lock();
-    this.#hiddenAt = null; this.#schedule(); this.onCover(false);
+    if (inUse) this.#hiddenAt = null;
+    else this.#leave();
+    this.#schedule(); this.onCover(false);
   }
 
   lock() {

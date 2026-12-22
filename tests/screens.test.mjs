@@ -88,6 +88,10 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
       await close(); await second("[...document.querySelectorAll('button')].find(b=>b.textContent==='Try again').click()"); await sleep(1500);
       assert.match(await second("return document.querySelector('h1').textContent"), /Your medical records/);
     }),
+    t.test("a window left for another one locks; using it again in time doesn't", async (t) => {
+      const js = await page(t);
+      assert.deepEqual(await js("const o=[]; demo.keeper.session.hiddenMs=600; dispatchEvent(new Event('blur')); await w(200); dispatchEvent(new Event('focus')); await w(800); o.push(demo.keeper.unlocked); dispatchEvent(new Event('blur')); await w(200); document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); await w(800); o.push(demo.keeper.unlocked); dispatchEvent(new Event('blur')); await w(1200); o.push(demo.keeper.unlocked, h()); return o"), [true, true, false, "Locked"]);
+    }),
     t.test("a failed sign-out still leads to the lock screen", async (t) => {
       const js = await page(t);
       assert.equal(await js("demo.signin.signOut=async()=>{throw new Error('x')}; b('Settings').click(); await until(()=>h()==='Settings'); b('Remove my data').click(); b('Remove my data').click(); await w(2500); return !!document.querySelector('.sheet form')"), true);

@@ -86,3 +86,22 @@ test("nothing fires after locking, and unlocking again works", async () => {
 test("a new key while hidden doesn't stop the hidden clock", async () => {
   const w = setup(); w.s.hidden(); await w.pass(30000); w.s.unlock(new Uint8Array(32).fill(3)); await w.pass(31000); assert.equal(w.s.unlocked, false);
 });
+
+test("a window left for another one locks after a minute, and isn't covered meanwhile", async () => {
+  const w = setup(); w.s.blurred(); assert.deepEqual(w.log, []); await w.pass(59000); assert.equal(w.s.unlocked, true);
+  await w.pass(1000); assert.equal(w.s.unlocked, false);
+});
+
+test("coming back to the window within a minute stops the clock", async () => {
+  const w = setup(); w.s.blurred(); await w.pass(59000); await w.s.visible(); await w.pass(59000); assert.equal(w.s.unlocked, true);
+});
+
+test("a window left, then hidden: covered, with the minute counted from when it was left", async () => {
+  const w = setup(); w.s.blurred(); await w.pass(30000); w.s.hidden(); assert.deepEqual(w.log, ["cover"]);
+  await w.pass(30000); assert.equal(w.s.unlocked, false);
+});
+
+test("in sight again but not in use: uncovered, still counting", async () => {
+  const w = setup(); w.s.hidden(); await w.pass(30000); await w.s.visible(false); assert.equal(w.log.at(-1), "uncover");
+  await w.pass(30000); assert.equal(w.s.unlocked, false);
+});

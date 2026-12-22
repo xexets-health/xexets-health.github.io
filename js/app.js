@@ -157,6 +157,7 @@ const remember = async () => { if (signin.accountId) await local.set("account", 
 
 async function opened() {
   if (document.hidden) keeper.session.hidden();
+  else if (!document.hasFocus()) keeper.session.blurred();
   if (!keeper.unlocked) return;
   await remember();
   if (keeper.mustSetPassword) return mustChoose();
@@ -422,10 +423,15 @@ async function run() {
   guard.allows = (locked) => locked !== keeper.unlocked;   // lock screens only while locked, the rest only while unlocked
   keeper.draft = () => (editor && dirty ? { ...editor } : null);
   const away = () => { cover(true); keeper.session.hidden(); if (keeper.unlocked) keeper.saveDraft().catch(() => {}); };
-  const again = async () => { await keeper.session.visible(); if (keeper.unlocked) sync(); };
+  const again = async () => { await keeper.session.visible(document.hasFocus()); if (keeper.unlocked) sync(); };
   document.addEventListener("visibilitychange", () => (document.hidden ? away() : again()));
   addEventListener("pagehide", away);
   addEventListener("pageshow", (e) => { if (e.persisted) again(); });
+  // A window left for another one often stays partly in sight, and then visibilitychange never comes.
+  const inUse = () => { if (!document.hidden) keeper.session.visible(); };
+  addEventListener("blur", () => keeper.session.blurred());
+  addEventListener("focus", inUse);
+  for (const e of ["pointerdown", "keydown"]) addEventListener(e, inUse, { passive: true, capture: true });   // in case "focus" doesn't come
   addEventListener("online", sync);
   for (const e of ["pointerdown", "keydown", "scroll"]) addEventListener(e, () => keeper.session.activity(), { passive: true, capture: true });
   await boot();
