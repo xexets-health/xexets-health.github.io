@@ -373,3 +373,9 @@ test("a deleted note stays deleted however many sends failed after the one that 
   w.drive.offline = false; w.drive.fault = () => null; await a.load();
   const t = texts(await loaded(w.device())); assert.equal(t.includes("gone"), false); assert.equal(t.length, 6);
 });
+
+test("many saves without a connection don't bloat this device's copy", async () => {
+  const w = await world(), a = await loaded(w.device()); w.drive.offline = true;
+  for (let i = 0; i < 60; i++) await w.add(a, "x".repeat(1000));
+  assert.ok((await a.disk.get("device")).length < 400000, `${(await a.disk.get("device")).length} bytes`);
+});

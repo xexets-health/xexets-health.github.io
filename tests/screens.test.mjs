@@ -17,13 +17,14 @@ const bin = process.env.CHROMIUM || find(), sleep = (ms) => new Promise((r) => s
 let browser, server, profile, port;
 
 /** Opens the demo in a page of its own and signs in. js() runs code there, with a few helpers. */
-async function page(t) {
-  const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(`http://localhost:${server.address().port}/?demo=records`)}`, { method: "PUT" })).json();
+async function page(t, path = "/?demo=records") {
+  const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(`http://localhost:${server.address().port}${path}`)}`, { method: "PUT" })).json();
   const ws = new WebSocket(target.webSocketDebuggerUrl), waiting = new Map(); let id = 0;
   await new Promise((r) => { ws.onopen = r; }); ws.onmessage = (m) => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); };
   const cmd = (method, params) => new Promise((r) => { waiting.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
   const js = async (code) => { const { result: r } = await cmd("Runtime.evaluate", { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result.value; };
   t.after(async () => { ws.close(); await fetch(`http://127.0.0.1:${port}/json/close/${target.id}`); });
+  if (!path.includes("demo")) { for (let i = 0; i < 60 && !await js("return !!document.querySelector('h1')"); i++) await sleep(100); return js; }
   for (let i = 0; i < 60 && !await js("return !!globalThis.demo && !!document.querySelector('h1')"); i++) await sleep(100);
   await js(`Object.assign(globalThis, {
     w: (ms) => new Promise((r) => setTimeout(r, ms)), h: () => document.querySelector('h1').textContent, text: () => document.querySelector('#app').innerText,
@@ -80,6 +81,12 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
     t.test("notes kept from an earlier password are mentioned before removing this device's data", async (t) => {
       const js = await page(t);
       assert.match(await js("Object.defineProperty(demo.keeper,'archived',{value:{at:new Date().toISOString()},configurable:true}); b('Settings').click(); await until(()=>h()==='Settings'); b('Remove my data').click(); return text()"), /earlier password will be lost/);
+    }),
+    t.test("a second tab says the app is already open, and opens once the first is closed", async (t) => {
+      let close; const first = await page({ after: (f) => { close = f; } }, "/"); assert.match(await first("return document.querySelector('h1').textContent"), /Your medical records/);
+      const second = await page(t, "/"); assert.match(await second("return document.querySelector('h1').textContent"), /another tab/);
+      await close(); await second("[...document.querySelectorAll('button')].find(b=>b.textContent==='Try again').click()"); await sleep(1500);
+      assert.match(await second("return document.querySelector('h1').textContent"), /Your medical records/);
     }),
     t.test("a failed sign-out still leads to the lock screen", async (t) => {
       const js = await page(t);

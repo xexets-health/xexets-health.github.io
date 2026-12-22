@@ -70,8 +70,8 @@ function newest(a, b) {
 }
 /** What later changes were really made from: the known version, or one sent without a reply that did arrive after all. */
 export function startedFrom({ base, tried = [] }, tags) {
-  const arrived = tried.findLast((t) => tags.includes(t.tag));
-  return arrived ? { ...(base || emptyRecords()), items: { ...base?.items, ...arrived.items } } : base;
+  const n = tried.findLastIndex((t) => tags.includes(t.tag));
+  return n < 0 ? base : { ...(base || emptyRecords()), items: Object.assign({}, base?.items, ...tried.slice(0, n + 1).map((t) => t.items)) };
 }
 const joinTags = (...lists) => [...new Set(lists.flat())];
 
@@ -118,7 +118,7 @@ export async function setUpVault({ drive, vault, master, setAside = false }) {
  */
 export class RecordStore {
   records = null; unsent = false; rollback = null; backupProblem = false; retired = false; replacing = false;
-  /** Versions sent without hearing back, as { tag, items } with only what differs from base. */
+  /** Versions sent without hearing back, as { tag, items } with only what changed since the one before. */
   #tried = [];
   #base = null; #etag = null; #seen = null; #queue = Promise.resolve(); #disk = Promise.resolve(); #read = false;
 
@@ -232,8 +232,8 @@ export class RecordStore {
     while (clashes < 6) {
       const before = this.#base, mine = this.records, tag = hex(randomBytes(4));
       const next = { ...mine, revision: Math.max(this.#seen?.revision || 0, before?.revision || 0) + 1, tags: [...mine.tags, tag].slice(-TAGS) };
-      const known = before?.items || {};
-      this.#tried = [...this.#tried, { tag, items: Object.fromEntries(Object.entries(next.items).filter(([id, i]) => !same(i, known[id]))) }].slice(-TAGS);
+      const known = Object.assign({}, before?.items, ...this.#tried.map((t) => t.items));
+      this.#tried = [...this.#tried, { tag, items: Object.fromEntries(Object.entries(next.items).filter(([id, i]) => !same(i, known[id]))) }];
       await this.#toDevice().catch(() => {});   // before sending, in case the app closes before the reply
       try {
         this.#etag = await this.drive.write(FILE, await seal(this.master, "records", "main", encode(next)), this.#etag);
@@ -287,8 +287,9 @@ export class RecordStore {
     return this.#repair(async () => {
       const r = this.rollback;
       if (!r) return;
-      const tags = joinTags(r.doc.tags, this.records.tags, this.#seen ? [this.#seen.tag] : []);
-      if (choice === "accept-older") await this.#snapshot(this.records);   // must work before anything is replaced
+      if (!this.records && choice !== "accept-older") throw new RecordsError("missing");
+      const tags = joinTags(r.doc.tags, this.records?.tags || [], this.#seen ? [this.#seen.tag] : []);
+      if (choice === "accept-older" && this.records) await this.#snapshot(this.records);   // must work before anything is replaced
       const items = choice === "accept-older" ? r.doc.items : newest(this.records, r.doc);
       await this.#replace({ ...r.doc, items: structuredClone(items), tags }, r.doc, r.etag);
     });

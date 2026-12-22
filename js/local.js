@@ -9,6 +9,15 @@ export function memoryLocal() {
   };
 }
 
+/** Two tabs would write over each other's copy, so only one may run. Resolves to false if another keeps it. */
+export function onlyTab(name = "health-records") {
+  if (!navigator.locks) return Promise.resolve(true);
+  return new Promise((ok) => {
+    // A short wait, because a page being reloaded may still be letting go. Then held until this page closes.
+    navigator.locks.request(name, { signal: AbortSignal.timeout(1000) }, () => { ok(true); return new Promise(() => {}); }).catch(() => ok(false));
+  });
+}
+
 /** IndexedDB, one simple key-value store. */
 export async function openLocal({ name = "health-records" } = {}) {
   const wait = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });

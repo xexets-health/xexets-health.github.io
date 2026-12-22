@@ -2,7 +2,7 @@
 import { el, p, field, form, action, show, guard, say, when, count } from "./ui.js";
 import { Keeper } from "./keeper.js";
 import { OneDrive, createSignIn } from "./onedrive.js";
-import { openLocal } from "./local.js";
+import { openLocal, onlyTab } from "./local.js";
 import { checkPassword, generatePassword } from "./secrets.js";
 import { unb64 } from "./vault.js";
 import { randomBytes } from "./crypto.js";
@@ -116,7 +116,8 @@ async function unlock(note) {
   const pass = currentField("Password", touch ? {} : { autofocus: true });
   show({ title: "Locked", locked: true, body: [
     note && p(note),
-    keeper.canGoBack && [p("Your password was reset on another device. Use the new one."), back("I didn't reset it", goBackScreen)],
+    keeper.changedBy === "reset" ? [p("Your password was reset on another device. Use the new one."), back("I didn't reset it", goBackScreen)]
+      : keeper.canGoBack && [p("Use the password that goes with the key file you chose."), back("Go back to the other key file", goBackScreen)],
     touch && action(`Open with ${TOUCH}`, async () => { try { await keeper.unlockPasskey(); } catch (e) { if (vaultChanged(e)) return; throw e; } return opened; }, "main"),
     form("Open", async () => {
       try { await keeper.unlockPassword(pass.value); }
@@ -129,11 +130,12 @@ async function unlock(note) {
 
 /** The key file changed and the records haven't opened since. This device still has the earlier one. */
 function goBackScreen() {
-  show({ title: "Go back to the earlier key file?", locked: !keeper.unlocked, body: [
-    p(`This ${device} kept the one it used before. Do this if you chose an older file by mistake, or if nobody reset the password. You'll then need the password from before the change.`),
-    p("If you did reset the password on another device, use the new password instead."),
-    action("Go back to it", async () => { const inside = keeper.unlocked; await keeper.goBack(); if (!inside) await boot(); }, "main"),
-    back("Cancel", keeper.unlocked ? troubleScreen : () => unlock())] });
+  const inside = keeper.unlocked, now = field("Password from before the change", { type: "password", autocomplete: "off" });
+  show({ title: "Go back to the earlier key file?", locked: !inside, body: [
+    p("Do this if you chose the wrong file by mistake, or if nobody reset the password."),
+    p("The password from before the change will open your records again, on every device. If you reset it because someone else knew it, don't go back: use the new password."),
+    form("Go back to it", async () => { await keeper.goBack(now.value).catch(wrongCurrent); if (!inside) return boot; }, now.node),
+    back("Cancel", inside ? troubleScreen : () => unlock())] });
 }
 
 function withCode() {
@@ -262,8 +264,9 @@ function troubleScreen() {
     const row = (name, d) => el("div", {}, el("dt", {}, name), el("dd", {}, d ? `${count(d.items, "record")}, last changed ${when(d.changed)}` : "No copy"));
     body.push(p("This happens when an earlier version of a file is restored. Nothing has been changed yet."),
       el("dl", {}, row(`This ${device}`, t.device), row("OneDrive", t.onedrive)),
-      fix("Keep the newer records", () => keeper.resolveRollback("keep-newer")), el("p", { class: "hint" }, "Anything added only to the older copy is kept too."),
-      fix("Use the older copy", () => keeper.resolveRollback("accept-older"), "second"), el("p", { class: "hint" }, "The newer records are saved as a backup first."));
+      keeper.canGoBack && action("Go back to the earlier key file", () => goBackScreen, "main"),
+      keeper.canRestoreHere && [fix("Keep the newer records", () => keeper.resolveRollback("keep-newer")), el("p", { class: "hint" }, "Anything added only to the older copy is kept too.")],
+      fix("Use the older copy", () => keeper.resolveRollback("accept-older"), "second"), el("p", { class: "hint" }, keeper.canRestoreHere ? "The newer records are saved as a backup first." : "Notes kept on this device from before can be added afterwards."));
   } else if (t.code.startsWith("vault-")) {
     title = "The key file in OneDrive has changed"; body.push(p(`${t.message} Lock the app to see what you can do. Nothing has been changed.`), action("Lock", () => keeper.lock(), "main"));
   } else if (t.code === "newer-format") {
@@ -410,6 +413,7 @@ async function run() {
     canTouch = true;
   } else {
     navigator.serviceWorker?.register("sw.js").catch(() => {});   // without it, the app only needs a connection to open
+    if (!await onlyTab()) return show({ title: "Already open in another tab", locked: true, body: [p("The app runs in one tab at a time, so that two copies can't overwrite each other's notes. Use the other tab, or close it and try again."), action("Try again", run, "main")] });
     local = await openLocal();
     signin = createSignIn({ clientId: CONFIG.clientId, redirectUri: new URL("./", location.href).href.split(/[?#]/)[0] });
     keeper = new Keeper({ drive: new OneDrive({ getToken: signin.getToken }), local, ...events });

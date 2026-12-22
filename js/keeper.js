@@ -29,8 +29,10 @@ export class KeeperError extends Error {
 export class Keeper {
   vault = null; store = null; trouble = null; source = null; problem = null; mustSetPassword = false;
   /**
-   * What this device had under another key file, kept whenever that file changes: { id, at, vault, device, draft, must, pending }.
+   * What this device had under another key file, kept whenever that file changes: { id, at, why, vault, device, draft, must, pending, all }.
+   * why the file changed: "reset" (on another device), "chosen" (the older or different one was picked here), "back" (undone here).
    * must: it has something that may not be in OneDrive. pending: the records haven't opened since, so it may be the good one.
+   * all: everything in it may be missing from OneDrive, not only the unsent changes.
    */
   #archives = [];
   resetProblem = false; finishingReset = Promise.resolve();
@@ -50,6 +52,8 @@ export class Keeper {
   /** Kept notes to offer, or null. The password from that time opens them. */
   get archived() { return this.#archives.findLast((a) => a.must) || null; }
   get canGoBack() { return this.#archives.some((a) => a.pending); }
+  /** Why the key file last changed, until the records have opened with it. */
+  get changedBy() { return this.#archives.findLast((a) => a.pending)?.why || null; }
   get canRestoreHere() { return !!this.store?.records; }
   #need() { if (!this.unlocked) throw new KeeperError("locked"); }
   #limit(work) { let t; return Promise.race([work, new Promise((ok) => { t = setTimeout(ok, this.refreshWait); })]).finally(() => clearTimeout(t)); }
@@ -100,7 +104,9 @@ export class Keeper {
   async #keepArchives(list) { await (list.length ? this.local.set("archives", list) : this.local.remove("archives")); this.#archives = list; }
 
   /** Switches this device to another vault.json. If its key is different, everything held under the old one is kept. */
-  async #change(vault) {
+  async #change(vault, why = "reset") {
+    const back = this.#archives.findLast((a) => a.pending && a.vaultId === vault.vaultId && readVault(a.vault).keyId === vault.keyId);
+    if (back && why === "reset") why = "back";   // going back was interrupted after OneDrive had the file
     const old = this.vault, draftKey = `draft:${DRAFT}`;
     if (old) {
       const device = await this.local.get("device"), draft = await this.local.get(draftKey), unsent = !!await this.local.get("unsent");
@@ -109,42 +115,50 @@ export class Keeper {
       if (changed || shut(device) || shut(draft)) {
         const must = (unsent && !!device) || !!draft || (!!device && vault.vaultId !== old.vaultId);
         // If this fails, nothing below happens.
-        await this.#keepArchives([...this.#archives, { id: b64(randomBytes(8)), vaultId: old.vaultId, vault: writeVault(old), device, draft, unsent, at: new Date().toISOString(), must, pending: changed }]);
+        await this.#keepArchives([...this.#archives, { id: b64(randomBytes(8)), why, vaultId: old.vaultId, vault: writeVault(old), device, draft, unsent, at: new Date().toISOString(), must, pending: changed }]);
         for (const k of ["device", "unsent", draftKey]) await this.local.remove(k);
       }
     }
+    if (back) {   // this device still has what belongs to that key file
+      for (const [k, v] of [["device", back.device], ["unsent", back.unsent], [draftKey, back.draft]]) if (v) await this.local.set(k, v);
+      await this.#keepArchives(this.#archives.filter((a) => a.id !== back.id));
+    }
     await this.#adopt(vault);
   }
-  /** The records opened, so the key file is right: only archives with something to add are still needed. */
-  async #settleArchives() { if (this.canGoBack) await this.#keepArchives(this.#archives.filter((a) => a.must).map((a) => ({ ...a, pending: false }))); }
+  /** The records opened, so the key file is right: only archives with something to add are still needed. Tidying: it may fail. */
+  async #settleArchives() {
+    if (this.canGoBack) await this.#keepArchives(this.#archives.filter((a) => a.must).map((a) => ({ ...a, pending: false }))).catch(() => {});
+  }
 
-  /** Undoes the latest change of key file: this device's earlier one goes back to OneDrive. Ends locked. */
-  async goBack() {
+  /**
+   * Undoes the latest change of key file: this device's earlier one goes back to OneDrive. Ends locked.
+   * password: the one from before the change. It will open the records again on every device, so it must be known.
+   */
+  async goBack(password) {
     const a = this.#archives.findLast((x) => x.pending);
     if (!a) return;
-    if (this.store) this.store.retired = true;   // it must not write over what is put back
-    await this.#change(readVault(a.vault));      // keeps the present one in its turn
-    for (const [k, v] of [["device", a.device], ["unsent", a.unsent], [`draft:${DRAFT}`, a.draft]]) if (v) await this.local.set(k, v);
-    await this.#keepArchives(this.#archives.filter((x) => x.id !== a.id));
-    await this.putVaultBack();
+    await this.#confirm(readVault(a.vault), password);
+    const vault = await this.#putBack(readVault(a.vault));   // OneDrive first: if this fails, nothing here has changed
+    if (this.store) this.store.retired = true;               // it must not write over what is put back
+    await this.#change(vault, "back");
     this.#vaultProblem = null;
     this.#keepDraft = false;
     try { await this.lock(); } finally { this.#keepDraft = true; }
   }
 
-  /** Puts this device's vault.json back, keeping a copy of the one it replaces. */
-  async putVaultBack() {
+  /** Puts this device's vault.json back in OneDrive, keeping a copy of the one it replaces. */
+  async putVaultBack() { await this.#adopt(await this.#putBack(readVault(await this.local.get("vault")))); }
+  async #putBack(mine) {
     const f = await this.drive.read(VAULT);
     if (f) await putAside(this.drive, f.bytes, "json");
-    const mine = readVault(await this.local.get("vault"));
     let theirs = null;
     try { theirs = f && readVault(f.bytes); } catch { /* damaged: replace it */ }
     // Above both, so no device takes it for an older copy.
-    if (theirs && theirs.vaultId === mine.vaultId) mine.revision = Math.max(mine.revision, theirs.revision) + 1;
+    if (theirs && theirs.vaultId === mine.vaultId) mine = { ...mine, revision: Math.max(mine.revision, theirs.revision) + 1 };
     await this.drive.write(VAULT, writeVault(mine), f?.etag ?? null);
-    await this.#adopt(mine);
+    return mine;
   }
-  async useOneDriveVault() { await this.#change((await this.#read()).vault); this.#vaultProblem = null; }
+  async useOneDriveVault() { await this.#change((await this.#read()).vault, "chosen"); this.#vaultProblem = null; }
 
   // ---------------------------------------------------------------- kept from another key
   async dropArchive() { const a = this.archived; if (a) await this.#keepArchives(this.#archives.filter((x) => x.id !== a.id)); }
@@ -162,7 +176,7 @@ export class Keeper {
     try {
       if (a.device) {
         const d = await read(a.device, "device", "records"), known = a.vaultId === this.vault.vaultId;
-        if (!known || d.mine) await this.save((r) => { r.items = mergeRecords(known ? startedFrom(d, r.tags) : emptyRecords(), d.mine || d.base, r).records.items; });
+        if (!known || a.all || d.mine) await this.save((r) => { r.items = mergeRecords(known && !a.all ? startedFrom(d, r.tags) : emptyRecords(), d.mine || d.base, r).records.items; });
       }
       if (a.draft) {
         const value = await read(a.draft, "draft", DRAFT);
@@ -319,7 +333,12 @@ export class Keeper {
     if (this.source === "onedrive") await this.#settleArchives();
   }
   async #repair(work) { this.#need(); await work(this.store); this.trouble = null; await this.#settleArchives(); }
-  resolveRollback(choice) { return this.#repair((s) => s.resolveRollback(choice)); }
+  async resolveRollback(choice) {
+    this.#need();
+    // Without a copy here to back up, the kept one is the only place the newer records are.
+    if (!this.store.records) await this.#keepArchives(this.#archives.map((a) => (a.pending && a.device ? { ...a, must: true, all: true } : a)));
+    return this.#repair((s) => s.resolveRollback(choice));
+  }
   restoreMissing() { return this.#repair((s) => s.restoreMissing()); }
   startEmpty() { return this.#repair((s) => s.startEmpty()); }
   restoreBackup(name) { return this.#repair((s) => s.restoreBackup(name)); }
