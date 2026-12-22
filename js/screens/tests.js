@@ -1,8 +1,7 @@
 // All tests, and one test over time.
 import { el, p, action, choice, count } from "../ui.js";
-import { showDate } from "../values.js";
 import { testById, readUnit } from "../catalogue.js";
-import { extras, pin } from "../entries.js";
+import { extras, pin, dateText } from "../entries.js";
 import { overview, trends } from "../views.js";
 import { chart } from "../chart.js";
 import { sections, records, change } from "./frame.js";
@@ -19,7 +18,7 @@ sections.tests = { label: "Tests", pane };
 /** Newest first. A converted value always stands beside what the report said. */
 function table(points, unit) {
   return el("table", { class: "values" }, el("thead", {}, el("tr", {}, ["Date", "Value", "Lab's range"].map((t) => el("th", { scope: "col" }, t)))),
-    el("tbody", {}, [...points].reverse().map((x) => el("tr", {}, el("td", {}, el("button", { type: "button", class: "plain", onclick: () => openEntry(x.entry) }, showDate(x.date))),
+    el("tbody", {}, [...points].reverse().map((x) => el("tr", {}, el("td", {}, el("button", { type: "button", class: "plain", onclick: () => openEntry(x.entry) }, dateText(x))),
       el("td", {}, x.converted ? [el("b", {}, x.shown), units(unit), el("span", { class: "hint" }, `Report: ${x.raw} ${x.from}`)] : [el("b", {}, x.raw), units(x.from ?? x.unit)], x.note && el("span", { class: "hint" }, x.note), " ", flagMark(x.flag)),
       el("td", {}, x.rangeText || "None", x.converted && x.rangeText && units(x.from))))));
 }

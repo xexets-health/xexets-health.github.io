@@ -1,7 +1,7 @@
 // One record: exactly what was typed, its results and its files.
 import { el, p, action, flag, sure, onLeave, guard, count } from "../ui.js";
 import { showDate } from "../values.js";
-import { KINDS, entryById, resultsOf, titleOf, extras, editable, deleteEntry, useVersion, dropVersion, versionsOf } from "../entries.js";
+import { KINDS, dateText, localDay, entryById, resultsOf, titleOf, extras, editable, deleteEntry, useVersion, dropVersion, versionsOf } from "../entries.js";
 import { read, lostResults } from "../views.js";
 import { testById } from "../catalogue.js";
 import { view } from "../viewer.js";
@@ -35,7 +35,7 @@ export function entryPage(id) {
     e.conflictOf && el("div", { class: "notice" }, p("Second version. This record was changed on two devices at once, and both were kept."), entryById(r, e.conflictOf) && el("button", { type: "button", class: "second", onclick: () => openEntry(e.conflictOf) }, "See the other version"),
       action("Use this version", async () => { const first = entryById(records(), e.conflictOf) ? e.conflictOf : e.id; await app.keeper.save((x) => useVersion(x, e.id)); return () => { returnTo({ drop: true }); openEntry(first); }; }, "second"), action("Delete this version", async () => { await app.keeper.save((x) => dropVersion(x, e.id)); return () => returnTo({ drop: true }); }, "second")),
     second.length > 0 && el("div", { class: "notice" }, p("There's a second version of this record, changed on another device."), second.map((s) => el("button", { type: "button", class: "second", onclick: () => openEntry(s.id) }, "Look at it"))),
-    el("dl", { class: "facts" }, row("Date", `${showDate(e.date)}${e.kind === "lab" && e.dateIs === "report" ? " (date of the report)" : ""}`), row("Type", KINDS[e.kind] || KINDS.note), row(e.kind === "lab" ? "Lab" : "Place", e.place), row(e.kind === "vaccination" ? "Given by" : "Doctor", e.person),
+    el("dl", { class: "facts" }, row("Date", `${dateText(e)}${e.kind === "lab" && e.dateIs === "report" ? " (date of the report)" : ""}`), e.dateIs !== "added" && row("Added", showDate(localDay(e.created))), row("Type", KINDS[e.kind] || KINDS.note), row(e.kind === "lab" ? "Lab" : "Place", e.place), row(e.kind === "vaccination" ? "Given by" : "Doctor", e.person),
       e.labels.length > 0 && row("Tags", el("span", { class: "tags" }, e.labels.map((l) => el("button", { type: "button", class: "tag", onclick: () => showLabel(l) }, l))))),
     e.text && el("p", { class: "text" }, e.text),
     list.length > 0 && [el("h2", {}, count(list.length, "result")), el("ul", { class: "rows results" }, list.map((x) => { const t = testById(x.test, extra), li = resultRow({ name: x.name, sub: [t && t.name.toLowerCase() !== x.name.toLowerCase() ? t.name : null, x.note].filter(Boolean).join(". "), x, go: () => openTest(x.test) }); if (x.conflictOf) li.prepend(flag("Second version")), li.append(settle(x)); return li; }))],

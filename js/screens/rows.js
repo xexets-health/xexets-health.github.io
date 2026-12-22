@@ -1,7 +1,6 @@
 // Rows that several pages share.
 import { el, flag, icon, count } from "../ui.js";
-import { showDate } from "../values.js";
-import { KINDS } from "../entries.js";
+import { KINDS, dateText } from "../entries.js";
 import { FLAGS } from "../views.js";
 import { spark } from "../chart.js";
 import { visit } from "./frame.js";
@@ -19,10 +18,10 @@ export const resultRow = ({ name, sub, x, points, go }) => el("li", {}, el("butt
   el("span", { class: "what" }, el("span", { class: "title" }, name), sub && el("span", { class: "hint" }, sub), x.rangeText && el("span", { class: "hint" }, `Range ${x.rangeText}`)),
   points?.length > 0 && spark(points), el("span", { class: "value" }, x.raw, units(x.unit), " ", flagMark(x.flag))));
 /** row: one test, from overview(). */
-export const testRow = (row) => resultRow({ name: row.test.name, x: row.latest, points: row.points, go: () => openTest(row.test.id), sub: [showDate(row.latest.date), row.years > 0 && [", ", el("b", {}, `${count(row.years, "year")} old`)]] });
+export const testRow = (row) => resultRow({ name: row.test.name, x: row.latest, points: row.points, go: () => openTest(row.test.id), sub: [dateText(row.latest), row.years > 0 && [", ", el("b", {}, `${count(row.years, "year")} old`)]] });
 /** One record in a list, from timeline(). */
 export const entryRow = ({ entry: e, results, flagged }) => el("li", {}, el("button", { type: "button", onclick: () => openEntry(e.id) },
   e.conflictOf && flag("Second version, changed on two devices"), el("span", { class: "title" }, e.title),
-  el("span", { class: "hint" }, [showDate(e.date), e.title.startsWith(KINDS[e.kind]) ? null : KINDS[e.kind], results ? count(results, "result") : null, flagged ? `${flagged} flagged` : null, e.files?.length ? count(e.files.length, "file") : null].filter(Boolean).join(", ")),
+  el("span", { class: "hint" }, [dateText(e), e.title.startsWith(KINDS[e.kind]) ? null : KINDS[e.kind], results ? count(results, "result") : null, flagged ? `${flagged} flagged` : null, e.files?.length ? count(e.files.length, "file") : null].filter(Boolean).join(", ")),
   e.labels.length > 0 && el("span", { class: "tags" }, e.labels.map((l) => el("span", { class: "tag" }, l)))));
 export const card = (title, text, go) => el("button", { type: "button", class: "card", onclick: go }, el("span", {}, el("span", { class: "title" }, title), el("span", { class: "hint" }, text)), icon("next"));

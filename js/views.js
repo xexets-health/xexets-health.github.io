@@ -18,7 +18,7 @@ function usable(r) {
   for (const x of items(r, "result")) {
     const e = known.get(x.entry);
     if (!e || x.conflictOf || e.conflictOf) continue;
-    const p = { ...read(x), date: e.date, created: e.created };
+    const p = { ...read(x), date: e.date, dateIs: e.dateIs, created: e.created };
     if (all.has(x.test)) all.get(x.test).push(p); else all.set(x.test, [p]);
   }
   for (const l of all.values()) l.sort(byDate);

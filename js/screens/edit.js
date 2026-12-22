@@ -2,7 +2,7 @@
 import { el, p, field, form, action, choice, sure, say } from "../ui.js";
 import { readValue, readDate, showDate } from "../values.js";
 import { TESTS, testById, matchTest, plainName, readUnit } from "../catalogue.js";
-import { KINDS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult } from "../entries.js";
+import { KINDS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult, localDay } from "../entries.js";
 import { read, places, FLAGS } from "../views.js";
 import { app, records, sections, formPage, returnTo, back, visit } from "./frame.js";
 import { begin, touch, forget, finish, isDirty, isOpen, newId } from "./draft.js";
@@ -12,7 +12,7 @@ import { healthPage, PLURAL } from "./health.js";
 
 const PLACE = { lab: "Lab", measure: null, note: null }, PERSON = { visit: "Doctor", scan: "Doctor", letter: "From", vaccination: "Given by" }, SUGGESTED_TAGS = 8;
 const HINTS = { lab: "Values from a lab report", measure: "Blood pressure, weight, temperature", scan: "X-ray, ultrasound, MRI", visit: "What was said and decided", letter: "From a doctor or hospital", note: "Anything else", vaccination: "Vaccine and date" };
-const today = () => { const d = new Date(), two = (n) => String(n).padStart(2, "0"); return showDate(`${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`); };
+const today = () => showDate(localDay(new Date()));
 const emptyRow = () => ({ id: newId(), name: "", raw: "", unit: "", range: "", note: "" });
 const isBlank = (x) => ![x.name, x.raw, x.unit, x.range, x.note].some((v) => String(v ?? "").trim());
 
@@ -139,7 +139,7 @@ function resultsField(d) {
       if (next === drawn) return;   // the same again: leave the buttons where they are
       drawn = next; status.replaceChildren(...out);
     }
-    const warningsFor = (x, t) => { let date = ""; try { date = readDate(d.date, new Date()); } catch { /* said when saving */ } return checkResult(records(), { ...x, test: t?.id || `test:${plainName(x.name)}`, entry: d.id, date }); };
+    const warningsFor = (x, t) => { let date = ""; try { date = d.date.trim() ? readDate(d.date, new Date()) : localDay(records().items[d.id]?.created || new Date()); } catch { /* said when saving */ } return checkResult(records(), { ...x, test: t?.id || `test:${plainName(x.name)}`, entry: d.id, date }); };
     const extraNote = el("button", { type: "button", class: "plain", onclick: () => { note.node.hidden = false; extraNote.hidden = true; note.input.focus(); } }, "Add a note");
     extraNote.hidden = !!x.note;
     const node = el("fieldset", { class: "result" }, el("legend", { class: "unseen" }), el("div", { class: "cells" }, name.node, value.node, unit.node, range.node), note.node, status,
@@ -204,7 +204,7 @@ export function editEntry(d, message) {
   const button = () => f.querySelector(":scope > .main");
   begin(d, { changed: !!message, touched: () => { if (accepted) { accepted = ""; warnings.replaceChildren(); button().textContent = "Save"; } } });
   const hasResults = kind === "lab" || kind === "measure" || d.results.some((x) => !isBlank(x)), results = hasResults && resultsField(d), tags = tagsField(d), files = filesField(d);
-  const date = bind(d, "date", "Date", { hint: "Day first: 3/2/2024. A month (2/2024) or a year is fine too.", placeholder: "", autocapitalize: "none" });
+  const date = bind(d, "date", "Date", { hint: "Day first: 3/2/2024. A month (2/2024) or a year is fine too. Without one, the day you add it is used.", placeholder: "", autocapitalize: "none" });
   date.input.addEventListener("change", () => results?.recheck?.());
   const place = PLACE[kind] === null && !d.place ? null : bind(d, "place", PLACE[kind] || "Place", { list: "places" }), person = PERSON[kind] || d.person ? bind(d, "person", PERSON[kind] || "Doctor") : null;
   const text = bind(d, "text", kind === "note" ? "Note" : "Notes", { type: "textarea", rows: kind === "note" ? "8" : "3", autocorrect: "on", spellcheck: "true", ...(kind === "note" && !exists ? { autofocus: true } : {}) });

@@ -27,7 +27,7 @@ test("every kind of record", () => {
 });
 test("what can't be saved, says why", () => {
   const bad = (d, re) => { const r = emptyRecords(); assert.throws(() => save(r, d), re); assert.deepEqual(r, emptyRecords()); };
-  bad(lab({ date: "" }), /date/); bad(lab({ results: [row("r1", "Emoglobina", "")] }), /Emoglobina.*value/); bad(lab({ results: [row("r1", "", "14,2")] }), /name/); bad(lab({ results: [row("r1", "Ferritina", "1.234")] }), /Ferritina.*1\.234.*1234/);
+  bad(lab({ date: "soon" }), /date/); bad(lab({ results: [row("r1", "Emoglobina", "")] }), /Emoglobina.*value/); bad(lab({ results: [row("r1", "", "14,2")] }), /name/); bad(lab({ results: [row("r1", "Ferritina", "1.234")] }), /Ferritina.*1\.234.*1234/);
   bad(lab({ results: [row("r1", "Creatinina", "0,9")] }), /Creatinina.*which/i); bad(lab({ results: [row("r1", "Zonulina", "12")] }), /Zonulina.*which/i); bad(lab({ kind: "lab", place: "", results: [] , date: "31/2/2024" }), /day/);
   const r = emptyRecords(); save(r, lab({ results: [row("r1", "Ferritina", "1.234", { decimal: "," })] })); assert.equal(E.resultsOf(r, "e1")[0].decimal, ",");
 });

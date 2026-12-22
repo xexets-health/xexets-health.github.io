@@ -14,11 +14,12 @@ const find = () => {
   return null;
 };
 const bin = process.env.CHROMIUM || find(), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let browser, server, profile, port;
+let browser, server, profile, port, opening = Promise.resolve();
 
 /** Opens the demo in a page of its own and signs in. js() runs code there, with a few helpers. */
 async function page(t, path = "/?demo=records") {
-  const target = await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(`http://localhost:${server.address().port}${path}`)}`, { method: "PUT" })).json();
+  // One at a time: with dozens at the same instant, the browser refuses some.
+  const target = await (opening = opening.then(async () => await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(`http://localhost:${server.address().port}${path}`)}`, { method: "PUT" })).json()));
   const ws = new WebSocket(target.webSocketDebuggerUrl), waiting = new Map(); let id = 0;
   await new Promise((r) => { ws.onopen = r; }); ws.onmessage = (m) => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); };
   const cmd = (method, params) => new Promise((r) => { waiting.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
@@ -239,6 +240,11 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
       const js = await page(t), base = "go('Add'); go('Blood test'); fill('Date','1/12/2026'); fill('Test','Esame strano'); fill('Value','0,9');";
       const r = await js(`${base} fill('Which test','tsh'); go('Change'); fill('Which test','ferritin'); send(); await w(800); if(/^New/.test(h())) send(); await until(()=>h()==='Blood test'); const a=all('result').find(x=>x.raw==='0,9').test; ${base} return [a, /Ferritin\\. Change/.test(document.querySelector('.status').innerText)]`);
       assert.deepEqual(r, ["ferritin", true]);
+    }),
+    t.test("a record without a date uses the day it was added; one with an old date shows both", async (t) => {
+      const js = await page(t);
+      const r = await js(`go('Add'); go('Letter'); fill('Title','Undated'); fill('Notes','x'); send(); await until(()=>h()==='Undated'); const a=document.querySelector('.facts').innerText.replace(/\\s+/g,' '); go('Edit'); const empty=document.querySelector('form').innerText.includes('the day you add it is used'); fill('Date','3/2/2009'); send(); await until(()=>h()==='Undated'); return [/Date \\S+ \\S+ \\S+ \\(date added\\)/.test(a), /Added/.test(a), empty, /Date 3 Feb 2009 Added \\d/.test(document.querySelector('.facts').innerText.replace(/\\s+/g,' '))]`);
+      assert.deepEqual(r, [true, false, true, true]);
     }),
     t.test("holding Return can't confirm a warning or a deletion", async (t) => {
       const js = await page(t);

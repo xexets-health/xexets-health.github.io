@@ -15,7 +15,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const tidy = (s) => String(s ?? "").trim().replace(/[^\S\n]+/g, " ");
 
 // ------------------------------------------------------------------ reading
-const localDay = (iso) => { const d = new Date(iso), two = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+export const localDay = (iso) => { const d = new Date(iso), two = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
 /** Notes from before there were other kinds count as entries, dated when they were written. */
 const asEntry = (i) => (i.type === "note" ? { labels: [], files: [], title: "", place: "", person: "", kind: "note", date: localDay(i.created), ...i, type: "entry" } : i);
 export const entries = (r) => [...items(r, "entry"), ...items(r, "note")].map(asEntry);
@@ -23,6 +23,9 @@ export const entryById = (r, id) => { const i = r.items[id]; return i && !i.dele
 export const resultsOf = (r, id) => items(r, "result").filter((x) => x.entry === id).sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
 /** Results whose report is gone, for example deleted on one device while they were added on another. */
 export const lostResults = (r) => items(r, "result").filter((x) => !entryById(r, x.entry));
+
+/** The date a record belongs to, saying so when it is only the day it was added. */
+export const dateText = (e) => `${showDate(e.date)}${e.dateIs === "added" ? " (date added)" : ""}`;
 
 export function titleOf(e) {
   if (e.title) return e.title;
@@ -119,8 +122,8 @@ function readRow(x, extra) {
 /** draft: the form's fields, with results as rows. Nothing is changed unless everything is valid. */
 export function saveEntry(r, draft, seen = {}, { now = new Date() } = {}) {
   if (!KINDS[draft.kind]) throw new Error("Choose what kind of record this is.");
-  const date = readDate(draft.date, now), extra = extras(r), rows = ("results" in draft ? draft.results : []).filter((x) => !blank(x)).map((x) => readRow(x, extra));
-  const entry = { type: "entry", id: draft.id, kind: draft.kind, date, dateIs: draft.dateIs || "", labels: cleanLabels(draft.labels || [], labels(r).map((l) => l.label)), place: tidy(draft.place), person: tidy(draft.person), text: String(draft.text ?? "").trim(), files: draft.files || [] };
+  const was = r.items[draft.id], undated = !tidy(draft.date), date = undated ? localDay(was && !was.deleted ? was.created : now) : readDate(draft.date, now), extra = extras(r), rows = ("results" in draft ? draft.results : []).filter((x) => !blank(x)).map((x) => readRow(x, extra));
+  const entry = { type: "entry", id: draft.id, kind: draft.kind, date, dateIs: undated ? "added" : draft.dateIs === "added" ? "" : draft.dateIs || "", labels: cleanLabels(draft.labels || [], labels(r).map((l) => l.label)), place: tidy(draft.place), person: tidy(draft.person), text: String(draft.text ?? "").trim(), files: draft.files || [] };
   entry.title = tidy(draft.title).replace(/\n/g, " ") || titleOf(entry);
   const kept = new Set(rows.map((x) => x.id)), gone = resultsOf(r, draft.id).filter((x) => x.id in seen && !kept.has(x.id) && x.changed === seen[x.id]);
   put(r, entry, FIELDS, seen);
@@ -135,7 +138,7 @@ export function saveEntry(r, draft, seen = {}, { now = new Date() } = {}) {
 /** An entry as the form needs it, with what it was based on. */
 export function editable(r, id) {
   const e = entryById(r, id), results = resultsOf(r, id);
-  return { id, ...structuredClone(pick(e, FIELDS)), title: e.title === titleOf({ ...e, title: "" }) ? "" : e.title, date: showDate(e.date), results: results.map((x) => pick(x, ["id", ...RESULT])), seen: Object.fromEntries([e, ...results].map((i) => [i.id, i.changed])) };
+  return { id, ...structuredClone(pick(e, FIELDS)), title: e.title === titleOf({ ...e, title: "" }) ? "" : e.title, date: e.dateIs === "added" ? "" : showDate(e.date), dateIs: e.dateIs === "added" ? "" : e.dateIs, results: results.map((x) => pick(x, ["id", ...RESULT])), seen: Object.fromEntries([e, ...results].map((i) => [i.id, i.changed])) };
 }
 export const deleteEntry = (r, id, seen) => removeAll(r, [r.items[id], ...resultsOf(r, id)].filter((i) => i && !i.deleted), seen);
 
@@ -182,5 +185,5 @@ export function isSaved(r, d) {
 export function draftAsNote(value) {
   const d = openDraft(value), rows = (d.results || []).filter((x) => !blank(x)).map((x) => [x.name, x.raw, x.unit, x.range && `(${x.range})`, x.note].filter(Boolean).join(" "));
   const lines = [d.name, d.dose, d.how, d.reaction, d.since, d.until, d.date, d.place, d.person, d.text, ...rows].filter(Boolean);
-  return { type: "entry", kind: "note", date: localDay(new Date()), dateIs: "", title: `Unfinished: ${d.title || HEALTH[d.type] || KINDS[d.kind] || KINDS.note}`, labels: d.labels || [], place: "", person: "", text: lines.join("\n"), files: d.files || [] };
+  return { type: "entry", kind: "note", date: localDay(new Date()), dateIs: "added", title: `Unfinished: ${d.title || HEALTH[d.type] || KINDS[d.kind] || KINDS.note}`, labels: d.labels || [], place: "", person: "", text: lines.join("\n"), files: d.files || [] };
 }
