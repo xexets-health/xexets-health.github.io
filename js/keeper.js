@@ -424,6 +424,9 @@ export class Keeper {
     this.mustSetPassword = false;
   }
 
+  /** Throws unless this is the password now. */
+  async confirmPassword(password) { this.#need(); await this.#confirm((await this.#readSame()).vault, password); }
+
   /** The new code replaces the old one only at commitRecovery(). */
   async prepareRecovery(current) {
     this.#need();

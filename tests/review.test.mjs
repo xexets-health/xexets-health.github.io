@@ -51,6 +51,14 @@ test("review", { skip: !bin && "no Chromium test browser found", concurrency: tr
       const js = await page(tt); await js.size(360, 760); const r = await js(`${SETUP} const tops=new Set([...document.querySelectorAll('.tabs button')].map(x=>x.getBoundingClientRect().top)); add(pdf()); await opened(); await slow(()=>document.querySelector('.strip canvas')); await w(100); const c=document.querySelector('.strip canvas').getBoundingClientRect(); return [tops.size, c.height>=24, document.documentElement.scrollWidth<=360]`);
       assert.deepEqual(r, [1, true, true]);
     }),
+    t.test("exporting asks for the password, says it isn't encrypted, and offers the file to save", async (tt) => {
+      const r = await run(tt, "const urls=[]; const mk=URL.createObjectURL; URL.createObjectURL=(x)=>{urls.push(x);return mk.call(URL,x)}; b('Settings').click(); await slow(()=>h()==='Settings'); go('Export everything'); const warned=/isn't encrypted/.test(text()); fill('Current password','not-the-password-9'); send(); await slow(()=>/isn't right/.test(text())); const none=urls.length; fill('Current password','demo-lantern-orbit-kiosk'); send(); await slow(()=>/Your copy is ready/.test(text())); go('Save'); await w(100); const zip=new Uint8Array(await urls[0].arrayBuffer()); return [warned,none,urls.length,zip[0],zip[1],/2 files/.test(text())]");
+      assert.deepEqual(r, [true, 0, 1, 80, 75, true]);
+    }),
+    t.test("locking takes the export away, and a damaged original is named", async (tt) => {
+      const r = await run(tt, "const f=[...demo.drive.files.keys()].filter(x=>x.startsWith('files/')); demo.drive.files.get(f[0]).bytes[70]^=1; b('Settings').click(); await slow(()=>h()==='Settings'); go('Export everything'); fill('Current password','demo-lantern-orbit-kiosk'); send(); await slow(()=>/not complete/.test(text())); const named=/Referto novembre|Paper copy/.test(text()); await demo.keeper.lock(); await w(100); return [named, /Save/.test(text())]");
+      assert.deepEqual(r, [true, false]);
+    }),
     t.test("another name than on earlier reports is pointed out", async (tt) => {
       const r = await run(tt, "await demo.keeper.save(r=>{r.items.patients={type:'setting',id:'patients',value:['Mario Rossi'],created:'2026-01-01',changed:'2026-01-01'}}); add(pdf()); await opened(); return /someone else/.test(document.querySelector('.notice').innerText)");
       assert.equal(r, true);
