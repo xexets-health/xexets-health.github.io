@@ -105,3 +105,34 @@ test("token stays with Graph", async () => {
   await s.od.uploadLarge("a.bin", bytes(10));
   for (const c of s.calls) assert.equal(c.headers.has("authorization"), c.url.startsWith(GRAPH), c.url);
 });
+
+// Seen once on a real account: the very first save answered 404 although the file was stored.
+test("a new file saved despite a 404 reply counts as saved", async () => {
+  const { od, calls } = drive((c) => c.method === "PUT" ? json(404)
+    : c.url.startsWith(GRAPH) ? json(200, { eTag: "v1", "@microsoft.graph.downloadUrl": "https://download.example/x" }) : new Response(bytes(5)));
+  assert.equal(await od.write("a.bin", bytes(5)), "v1");
+  assert.equal(calls.filter((c) => c.method === "PUT").length, 1);
+});
+
+test("a new file that really wasn't saved is sent again", async () => {
+  let puts = 0;
+  const { od } = drive((c) => c.method === "PUT" ? (++puts === 1 ? json(404) : json(201, { eTag: "v1" })) : json(404));
+  assert.equal(await od.write("a.bin", bytes(5)), "v1");
+  assert.equal(puts, 2);
+});
+
+test("a different file found after a 404 reply is a conflict", async () => {
+  const { od } = drive((c) => c.method === "PUT" ? json(404)
+    : c.url.startsWith(GRAPH) ? json(200, { eTag: "v9", "@microsoft.graph.downloadUrl": "https://download.example/x" }) : new Response(bytes(6)));
+  await assert.rejects(od.write("a.bin", bytes(5)), ConflictError);
+});
+
+test("keeps failing with 404 -> an error, not an endless loop", async () => {
+  await assert.rejects(drive(() => json(404)).od.write("a.bin", bytes(5)), (e) => e.status === 404);
+});
+
+test("replacing a file that has gone is an error, not a new file", async () => {
+  const { od, calls } = drive(() => json(404));
+  await assert.rejects(od.write("a.bin", bytes(5), "v1"), (e) => e.status === 404);
+  assert.equal(calls.length, 1);
+});

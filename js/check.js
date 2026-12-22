@@ -45,7 +45,11 @@ $("forget").onclick = () => run($("passkey"), async () => { localStorage.removeI
 // ------------------------------------------------------------------ OneDrive
 const blocked = new Set();
 addEventListener("securitypolicyviolation", (e) => {
-  try { blocked.add(new URL(e.blockedURI).host); } catch { blocked.add(e.blockedURI); }
+  let what = e.blockedURI;
+  try { what = new URL(what).host || what; } catch { /* "inline" and similar aren't addresses */ }
+  let from = "";
+  try { from = new URL(e.sourceFile).protocol + "//" + new URL(e.sourceFile).host; } catch { /* unknown */ }
+  blocked.add(`${what} (${e.effectiveDirective}${from ? ", from " + from : ""})`);
   $("blocked").textContent = "Blocked by the page's policy: " + [...blocked].join(", ");
 });
 
@@ -108,9 +112,15 @@ $("drive").onclick = () => run($("driveState"), async () => {
     await od.write(files.put, big);
     return same(big, (await od.read(files.put)).bytes);
   });
-  await step("Refused access to the rest of OneDrive", async () => {
-    const r = await fetch("https://graph.microsoft.com/v1.0/me/drive/root/children?$top=1&$select=id", { headers: { Authorization: `Bearer ${await signIn.getToken()}` } });
-    return r.status === 403 || r.status === 401;
+  await step("Can't see the rest of OneDrive", async () => {
+    // Microsoft answers with an empty list rather than refusing, so check what is visible.
+    const get = async (path) => {
+      const r = await fetch("https://graph.microsoft.com/v1.0/me/drive" + path, { headers: { Authorization: `Bearer ${await signIn.getToken()}` } });
+      return { status: r.status, body: await r.json() };
+    };
+    const own = await get("/special/approot?$select=id"), root = await get("/root/children?$select=id");
+    if (own.status !== 200) return false;
+    return [401, 403].includes(root.status) || (root.status === 200 && root.body.value.every((x) => x.id === own.body.id));
   });
   await step("Remove the test files", async () => {
     for (const f of Object.values(files)) await od.remove(f);

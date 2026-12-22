@@ -11,6 +11,7 @@ export class DriveError extends Error {
   constructor(message, status) { super(message); this.name = "DriveError"; this.status = status; }
 }
 
+const equal = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 const busy = (r) => r.status === 429 || r.status >= 500;
 
 export class OneDrive {
@@ -51,12 +52,20 @@ export class OneDrive {
   }
 
   /** etag null means the file must not exist yet. */
-  async write(path, bytes, etag = null) {
+  async write(path, bytes, etag = null, retry = true) {
     const r = await this.graph(this.url(path, ":/content" + (etag ? "" : "?@microsoft.graph.conflictBehavior=fail")), {
       method: "PUT", body: bytes,
       headers: { "Content-Type": "application/octet-stream", ...(etag ? { "If-Match": etag } : {}) },
     });
     if (r.status === 412 || r.status === 409) throw new ConflictError();
+    if (r.status === 404 && !etag && retry) {
+      // On an app's first use OneDrive can answer "not found" and still have saved the file. Look before sending again.
+      await this.pause(r, 0);
+      const there = await this.read(path);
+      if (!there) return this.write(path, bytes, null, false);
+      if (!equal(there.bytes, bytes)) throw new ConflictError();
+      return there.etag;
+    }
     if (!r.ok) throw new DriveError("Couldn't save to OneDrive", r.status);
     return (await r.json()).eTag;
   }
