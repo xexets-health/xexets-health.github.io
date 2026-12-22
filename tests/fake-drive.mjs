@@ -2,13 +2,13 @@
 import { ConflictError, DriveError } from "../js/onedrive.js";
 
 export class FakeDrive {
-  files = new Map(); history = new Map(); offline = false; ops = 0; version = 0;
+  files = new Map(); history = new Map(); offline = false; /** Set to a promise to make every request wait for it. */ hold = null; ops = 0; version = 0;
   /** fault(op, path, n) may return "before" (nothing happens, connection lost) or "after" (it happens, reply lost). */
   fault = () => null;
   constructor(now = () => 0) { this.now = now; }
 
   async #do(op, path, work) {
-    await null;
+    await this.hold;
     const f = this.offline ? "before" : this.fault(op, path, ++this.ops);
     const lost = () => new DriveError("invented", { code: op === "write" ? "unconfirmed" : "offline" });
     if (f === "before") throw lost();

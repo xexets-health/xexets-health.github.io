@@ -82,3 +82,7 @@ test("nothing fires after locking, and unlocking again works", async () => {
   w.s.unlock(new Uint8Array(32).fill(3)); assert.equal(w.s.master[0], 3);
   await w.pass(5 * MIN); assert.equal(w.s.unlocked, false);
 });
+
+test("a new key while hidden doesn't stop the hidden clock", async () => {
+  const w = setup(); w.s.hidden(); await w.pass(30000); w.s.unlock(new Uint8Array(32).fill(3)); await w.pass(31000); assert.equal(w.s.unlocked, false);
+});

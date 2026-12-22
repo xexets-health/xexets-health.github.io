@@ -278,3 +278,56 @@ test("locking during a save: it finishes with the right key, then the store is u
   assert.equal(a.records, null);
   await assert.rejects(w.add(a, "too late"));
 });
+
+// ------------------------------------------------------------------ found by the independent review
+test("a change is on this device before any slow request ends", async () => {
+  const w = await world(), a = await loaded(w.device()); let go; w.drive.hold = new Promise((r) => { go = r; });
+  const syncing = a.load(), saving = w.add(a, "typed during a slow sync");
+  await new Promise((r) => setTimeout(r, 30)); a.close();
+  const b = w.device(a.disk); w.drive.hold = null; w.drive.offline = true; await b.load();
+  assert.deepEqual(texts(b), ["typed during a slow sync"]);
+  go(); await Promise.allSettled([syncing, saving]);
+});
+
+test("a change made while another is being sent is sent too", async () => {
+  const w = await world(), a = await loaded(w.device()); let go; w.drive.hold = new Promise((r) => { go = r; });
+  const one = w.add(a, "1"); await new Promise((r) => setTimeout(r, 20)); const two = w.add(a, "2"); w.drive.hold = null; go();
+  assert.deepEqual([(await one).sent, (await two).sent], [true, true]); assert.equal(a.unsent, false);
+  assert.deepEqual(texts(await loaded(w.device())), ["1", "2"]);
+});
+
+test("a save that is neither sent nor kept is an error", async () => {
+  const w = await world(), a = await loaded(w.device()); a.retired = true; w.drive.offline = true;
+  await assert.rejects(w.add(a, "nowhere"));
+});
+
+test("choosing the older copy without a connection changes nothing", async () => {
+  const w = await world(), a = await loaded(w.device()); await w.add(a, "one"); await w.add(a, "two"); w.drive.restore("records.bin", 1);
+  await fails(a.load(), "rollback");
+  w.drive.fault = (o, p) => (o === "write" && p === "records.bin" ? "before" : null);
+  await assert.rejects(a.resolveRollback("accept-older")); assert.deepEqual(texts(a), ["one", "two"]);
+  w.drive.fault = () => null; await a.resolveRollback("keep-newer"); assert.deepEqual(texts(await loaded(w.device())), ["one", "two"]);
+});
+
+test("a records file this key can't open is set aside before this device's copy replaces it", async () => {
+  const w = await world(), a = await loaded(w.device()); await w.add(a, "one");
+  const other = await seal(new Uint8Array(32).fill(4), "records", "main", new Uint8Array([1])), f = w.drive.files.get("records.bin"); await w.drive.write("records.bin", other, f.etag);
+  await fails(a.load(), "key"); await a.restoreMissing();
+  assert.deepEqual(texts(await loaded(w.device())), ["one"]);
+  assert.ok([...w.drive.files].some(([p, x]) => p.startsWith("aside/") && Buffer.compare(Buffer.from(x.bytes), Buffer.from(other)) === 0));
+});
+
+test("backups keep the date they were made, even after a reset", async () => {
+  const w = await resetWorld(), made = (await w.old.listBackups()).map((b) => b.made); w.t += 30 * DAY;
+  const s = await w.open(); await s.load(); await s.continueReset();
+  assert.deepEqual((await s.listBackups()).map((b) => b.made).slice(0, made.length), made); assert.ok(Date.parse(made[0]) < w.t - 29 * DAY);
+});
+
+test("setup stops when only backups are left, and starting again keeps them", async () => {
+  const w = await world(), a = await loaded(w.device()); await w.add(a, "one"); w.t += 8 * DAY; await w.add(a, "two");
+  await w.drive.remove("records.bin"); await w.drive.remove("vault.json");
+  const v2 = await createVault({ password: P2 });
+  await fails(setUpVault({ drive: w.drive, vault: v2.vault, master: v2.master }), "leftover");
+  await setUpVault({ drive: w.drive, vault: v2.vault, master: v2.master, setAside: true });
+  assert.equal((await w.drive.list("backups")).length, 0); assert.ok((await w.drive.list("aside")).length >= 1);
+});

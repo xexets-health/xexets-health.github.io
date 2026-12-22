@@ -4,7 +4,7 @@ import { readVault, writeVault, finishReset } from "./vault.js";
 import { ConflictError, DriveError } from "./onedrive.js";
 
 const FORMAT = 1, TAGS = 200, KEEP = 12, WEEK = 7 * 86400000;
-export const EMPTY_SIZE = 150;   // records.bin with nothing in it is smaller than this
+const EMPTY_SIZE = 150;   // records.bin with nothing in it is smaller than this
 const FILE = "records.bin", VAULT = "vault.json", FOLDERS = ["files", "suggestions", "backups"];
 
 const MESSAGES = {
@@ -77,14 +77,27 @@ function parse(bytes) {
   return d;
 }
 
+export const putAside = (drive, bytes, type = "bin") => drive.write(`aside/${hex(randomBytes(8))}.${type}`, bytes);
+
+/** Is there anything in OneDrive from a vault whose vault.json has gone? */
+export async function hasLeftovers(drive) {
+  const f = await drive.read(FILE);
+  if (f && f.bytes.length > EMPTY_SIZE) return true;
+  for (const folder of FOLDERS) if ((await drive.list(folder)).length) return true;
+  return false;
+}
+
 /** Records first, vault.json last: if vault.json exists, setup finished. */
 export async function setUpVault({ drive, vault, master, setAside = false }) {
   if (await drive.read(VAULT)) throw new RecordsError("exists");
+  // Never throw away records just because their key file is missing.
+  if (!setAside && await hasLeftovers(drive)) throw new RecordsError("leftover");
   const there = await drive.read(FILE);
-  if (there) {
-    // Never throw away records just because their key file is missing.
-    if (there.bytes.length > EMPTY_SIZE && !setAside) throw new RecordsError("leftover");
-    await drive.write(`aside/${hex(randomBytes(8))}.bin`, there.bytes);
+  if (there) await putAside(drive, there.bytes);
+  for (const b of await drive.list("backups")) {   // out of the way of the new vault's own backups
+    const f = await drive.read(`backups/${b.name}`);
+    if (f) await putAside(drive, f.bytes);
+    await drive.remove(`backups/${b.name}`);
   }
   const first = { ...emptyRecords(), revision: 1, tags: [hex(randomBytes(4))] };
   await drive.write(FILE, await seal(master, "records", "main", encode(first)), there?.etag ?? null);
@@ -92,9 +105,14 @@ export async function setUpVault({ drive, vault, master, setAside = false }) {
   catch (e) { throw e instanceof ConflictError ? new RecordsError("exists") : e; }
 }
 
+/**
+ * base is what this device last knew to be in OneDrive; records is that plus changes not sent yet (unsent).
+ * Requests to OneDrive run one at a time (#queue), but a change is applied and stored on the device at once, whatever
+ * the network is doing. So after every wait, network code merges into the current records and never puts back older ones.
+ */
 export class RecordStore {
-  records = null; unsent = false; rollback = null; backupProblem = false; strandedCopy = false;
-  #base = null; #etag = null; #seen = null; #queue = Promise.resolve();
+  records = null; unsent = false; rollback = null; backupProblem = false; retired = false;
+  #base = null; #etag = null; #seen = null; #queue = Promise.resolve(); #disk = Promise.resolve(); #read = false;
 
   /** olds: earlier master keys, while an exposed-password reset is finishing. */
   constructor({ drive, local, master, vaultId = null, olds = [], now = Date.now }) { Object.assign(this, { drive, local, master: master.slice(), vaultId, olds: olds.map((k) => k.slice()), now }); }
@@ -102,7 +120,7 @@ export class RecordStore {
   /** Lets a save in progress finish, then wipes the keys. Uses its own copies, so locking can wipe the session's at once. */
   close() {
     this.closing = true;
-    return this.#queue.then(() => { for (const k of [this.master, ...this.olds]) k.fill(0); this.records = this.#base = this.rollback = null; });
+    return this.#queue.then(() => this.#disk).then(() => { for (const k of [this.master, ...this.olds]) k.fill(0); this.records = this.#base = this.rollback = null; });
   }
   #stillOpen() { if (this.closing) throw new RecordsError("closed"); }
 
@@ -116,26 +134,29 @@ export class RecordStore {
   }
 
   // ---------------------------------------------------------------- this device's copy
+  /** What another key's device copy holds: { base, mine }. */
+  static async readDevice(master, blob) { return JSON.parse(new TextDecoder().decode(await open(master, "device", "records", blob))); }
   async #fromDevice() {
-    if (this.records) return;
-    const seen = await this.local.get("seen");
+    if (this.#read) return;
+    const seen = await this.local.get("seen"), blob = await this.local.get("device");
+    let d = null;
+    // Unreadable means another vault's or damaged. Keeper archives another vault's copy before getting here.
+    if (blob) try { d = JSON.parse(new TextDecoder().decode(await this.#open("device", "records", blob))); } catch { /* OneDrive has the real one */ }
     this.#seen = seen?.vaultId === this.vaultId ? seen : null;
-    const blob = await this.local.get("device");
-    if (!blob) return;
-    let d;
-    try { d = JSON.parse(new TextDecoder().decode(await this.#open("device", "records", blob))); }
-    catch {   // another vault's, damaged, or left behind by a reset elsewhere. If it has unsent changes, keep it.
-      if (!await this.local.get("unsent")) return;
-      await this.local.set("stranded", blob);
-      this.strandedCopy = true; return;
-    }
-    this.#base = d.base; this.#etag = d.etag; this.unsent = !!d.mine; this.records = d.mine || d.base;
+    if (d) { this.#base = d.base; this.#etag = d.etag; this.unsent = !!d.mine; this.records = d.mine || d.base; }
+    this.#read = true;
   }
-  async #toDevice() {
-    if (this.retired) return;   // a newer store has taken over this device's copy
-    await this.local.set("device", await seal(this.master, "device", "records", encode({ base: this.#base, etag: this.#etag, mine: this.unsent ? this.records : null })));
-    await this.local.set("unsent", this.unsent);
-    if (this.#seen) await this.local.set("seen", this.#seen);
+  /** Writes run in order, each storing the newest state. */
+  #toDevice() {
+    const p = this.#disk.then(async () => {
+      if (this.retired) throw new RecordsError("closed");   // a newer store has taken over this device's copy
+      const unsent = this.unsent, seen = this.#seen;
+      await this.local.set("device", await seal(this.master, "device", "records", encode({ base: this.#base, etag: this.#etag, mine: unsent ? this.records : null })));
+      await this.local.set("unsent", unsent);
+      if (seen) await this.local.set("seen", seen);
+    });
+    this.#disk = p.catch(() => {});
+    return p;
   }
 
   // ---------------------------------------------------------------- OneDrive's copy
@@ -154,36 +175,38 @@ export class RecordStore {
   }
   #saw(doc) { this.#seen = { vaultId: this.vaultId, revision: doc.revision, tag: doc.tags.at(-1) }; }
 
+  /** Takes in OneDrive's copy, keeping whatever hasn't been sent. */
+  #take(doc, etag, base = this.#base) {
+    let conflicts = [];
+    if (this.unsent) { const m = mergeRecords(base || emptyRecords(), this.records, doc); this.records = m.records; conflicts = m.conflicts; }
+    else this.records = doc;
+    this.#base = doc; this.#etag = etag; this.#saw(doc);
+    return conflicts;
+  }
+
   load() {
     return this.#serial(async () => {
       await this.#fromDevice();
       let r;
       try { r = await this.#remote(); }
       catch (e) { if (e instanceof DriveError && this.records) return { records: this.records, source: "device", problem: e.code || "failed", conflicts: [] }; throw e; }
-      if (!this.unsent) {
-        this.records = this.#base = r.doc; this.#etag = r.etag; this.#saw(r.doc);
-        await this.#toDevice();
-        return { records: this.records, source: "onedrive", conflicts: [] };
-      }
-      const m = mergeRecords(this.#base, this.records, r.doc);
-      Object.assign(this, { records: m.records }); this.#base = r.doc; this.#etag = r.etag; this.#saw(r.doc);
-      await this.#toDevice();
-      const sent = await this.#trySend();
-      return { source: "onedrive", ...sent, records: this.records, conflicts: [...m.conflicts, ...sent.conflicts] };
+      const conflicts = this.#take(r.doc, r.etag);
+      await this.#toDevice().catch(() => {});
+      const sent = this.unsent ? await this.#trySend() : { conflicts: [] };
+      return { source: "onedrive", ...sent, records: this.records, conflicts: [...conflicts, ...sent.conflicts] };
     });
   }
 
   /** change(records) edits a copy. The change is kept on this device even when it can't be sent: check `sent`. */
-  save(change) {
-    return this.#serial(async () => {
-      const next = structuredClone(this.records);
-      change(next);
-      this.records = next; this.unsent = true;
-      const kept = await this.#toDevice().then(() => true, () => false);
-      const r = await this.#trySend();
-      if (!r.sent && !kept) throw new Error("This change couldn't be saved on this device or in OneDrive.");
-      return { records: this.records, ...r };
-    });
+  async save(change) {
+    this.#stillOpen();
+    const next = structuredClone(this.records);
+    change(next);
+    this.records = next; this.unsent = true;
+    const keeping = this.#toDevice().then(() => true, () => false);
+    const r = await this.#serial(async () => { await keeping; return this.unsent ? this.#trySend() : { sent: true, conflicts: [] }; });
+    if (!r.sent && !await keeping) throw new Error("This change couldn't be saved on this device or in OneDrive.");
+    return { records: this.records, ...r };
   }
 
   sync() { return this.#serial(async () => (this.unsent ? this.#trySend() : { sent: true, conflicts: [] })); }
@@ -195,22 +218,29 @@ export class RecordStore {
 
   async #send(force = false) {
     const conflicts = [];
-    for (let i = 0; i < 6; i++) {
-      const before = this.#base, tag = hex(randomBytes(4));
-      const next = { ...this.records, revision: Math.max(this.#seen?.revision || 0, before?.revision || 0) + 1, tags: [...this.records.tags, tag].slice(-TAGS) };
+    let clashes = 0;
+    while (clashes < 6) {
+      const before = this.#base, mine = this.records, tag = hex(randomBytes(4));
+      const next = { ...mine, revision: Math.max(this.#seen?.revision || 0, before?.revision || 0) + 1, tags: [...mine.tags, tag].slice(-TAGS) };
       try {
         this.#etag = await this.drive.write(FILE, await seal(this.master, "records", "main", encode(next)), this.#etag);
       } catch (e) {
         if (!(e instanceof ConflictError)) throw e;
-        const r = await this.#remote(), m = mergeRecords(before || emptyRecords(), this.records, r.doc);
-        conflicts.push(...m.conflicts);
-        this.records = m.records; this.#base = r.doc; this.#etag = r.etag; this.#saw(r.doc);
-        if (!force && same(m.records.items, r.doc.items)) { await this.#sent(r.doc); return conflicts; }   // an earlier attempt did arrive
+        clashes++;
+        const r = await this.#remote();
+        conflicts.push(...this.#take(r.doc, r.etag));
+        if (!force && same(this.records.items, r.doc.items)) { await this.#sent(r.doc); return conflicts; }   // an earlier attempt did arrive
+        await this.#toDevice().catch(() => {});
+        continue;
+      }
+      if (this.records !== mine) {   // changed again meanwhile: send that too
+        this.records = { ...this.records, revision: next.revision, tags: next.tags }; this.#base = next; this.#saw(next); force = false;
         await this.#toDevice().catch(() => {});
         continue;
       }
       await this.#sent(next);
       if (before && Object.keys(before.items).length) await this.#weekly(before);
+      if (this.unsent) continue;
       return conflicts;
     }
     throw new ConflictError();
@@ -221,6 +251,21 @@ export class RecordStore {
   }
 
   // ---------------------------------------------------------------- when something is wrong
+  /** Replaces what is in OneDrive. If that fails, this device goes back to what it had. */
+  async #replace(records, base, etag) {
+    const was = { records: this.records, unsent: this.unsent, rollback: this.rollback }, wasBase = this.#base, wasEtag = this.#etag, wasSeen = this.#seen;
+    this.records = records; this.#base = base; this.#etag = etag; this.unsent = true;
+    try { await this.#send(true); }
+    catch (e) { Object.assign(this, was); this.#base = wasBase; this.#etag = wasEtag; this.#seen = wasSeen; await this.#toDevice().catch(() => {}); throw e; }
+  }
+  /** The version to replace. A file this key can't open is copied to aside/ first: it may be good, and only locked differently. */
+  async #standing() {
+    const f = await this.drive.read(FILE);
+    if (!f) return null;
+    try { parse(await this.#open("records", "main", f.bytes)); } catch { await putAside(this.drive, f.bytes); }
+    return f.etag;
+  }
+
   resolveRollback(choice) {
     return this.#serial(async () => {
       const r = this.rollback;
@@ -228,22 +273,24 @@ export class RecordStore {
       const tags = joinTags(r.doc.tags, this.records.tags, this.#seen ? [this.#seen.tag] : []);
       if (choice === "accept-older") await this.#snapshot(this.records);   // must work before anything is replaced
       const items = choice === "accept-older" ? r.doc.items : newest(this.records, r.doc);
-      this.records = { ...r.doc, items: structuredClone(items), tags }; this.#base = r.doc; this.#etag = r.etag; this.unsent = true;
-      await this.#send(true);
+      await this.#replace({ ...r.doc, items: structuredClone(items), tags }, r.doc, r.etag);
     });
   }
 
-  /** Puts this device's copy back when records.bin has gone. */
+  /** Puts this device's copy back when records.bin has gone or can't be opened. */
   restoreMissing() {
     return this.#serial(async () => {
       if (!this.records) throw new RecordsError("missing");
-      this.#etag = null; this.unsent = true;
-      await this.#send(true);
+      await this.#replace(this.records, this.#base, await this.#standing());
     });
   }
 
   // ---------------------------------------------------------------- backups
-  async listBackups() { return (await this.drive.list("backups")).filter((b) => /^[a-z0-9-]+\.bin$/.test(b.name)).sort((a, b) => (a.name < b.name ? -1 : 1)); }
+  /** Oldest first. made comes from the name: a reset rewrites the files, which changes OneDrive's own date. */
+  async listBackups() {
+    return (await this.drive.list("backups")).filter((b) => /^\d{14}-[a-f0-9]+\.bin$/.test(b.name)).sort((a, b) => (a.name < b.name ? -1 : 1))
+      .map((b) => ({ ...b, made: b.name.replace(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d).*/, "$1-$2-$3T$4:$5:$6Z") }));
+  }
 
   async openBackup(name) {
     const f = await this.drive.read(`backups/${name}`);
@@ -255,10 +302,8 @@ export class RecordStore {
     return this.#serial(async () => {
       const doc = await this.openBackup(name);
       if (this.records) await this.#snapshot(this.records);
-      const there = await this.drive.read(FILE);
-      this.records = { ...doc, tags: joinTags(doc.tags, this.records?.tags || [], this.#seen ? [this.#seen.tag] : []) };
-      this.#base = this.#base || emptyRecords(); this.#etag = there?.etag ?? null; this.unsent = true;
-      await this.#send(true);
+      const tags = joinTags(doc.tags, this.records?.tags || [], this.#seen ? [this.#seen.tag] : []);
+      await this.#replace({ ...doc, tags }, this.#base || emptyRecords(), await this.#standing());
     });
   }
 
@@ -272,7 +317,7 @@ export class RecordStore {
   async #weekly(doc) {
     try {
       if (this.now() < (await this.local.get("nextBackup") || 0)) return;
-      const latest = (await this.listBackups()).at(-1), due = latest ? Date.parse(latest.changed) + WEEK : 0;
+      const latest = (await this.listBackups()).at(-1), due = latest ? Date.parse(latest.made) + WEEK : 0;
       if (this.now() >= due) {
         await this.#snapshot(doc);
         for (const b of (await this.listBackups()).slice(0, -KEEP)) await this.drive.remove(`backups/${b.name}`);

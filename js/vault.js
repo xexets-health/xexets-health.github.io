@@ -1,4 +1,5 @@
 // vault.json: one random master key, wrapped separately by the password, the recovery code and each passkey.
+// Its revision goes up with every change, so an older copy put back by OneDrive is noticed.
 // Nothing here touches the network. Functions return a new vault and never change the one passed in.
 import { randomBytes, passwordKey, passkeyKey, recoveryKey, previousKey, keyId, wrapMaster, unwrapMaster, VaultError } from "./crypto.js";
 import { checkPassword, newRecoveryCode, parseRecoveryCode } from "./secrets.js";
@@ -22,7 +23,7 @@ async function wrapRecovery(master) {
 
 export async function createVault({ password }) {
   const master = randomBytes(32), { recovery, recoveryText } = await wrapRecovery(master);
-  const vault = { format: 1, vaultId: hex(randomBytes(16)), keyId: await keyId(master), password: await wrapPassword(master, password), recovery, passkeys: [], previous: [] };
+  const vault = { format: 1, vaultId: hex(randomBytes(16)), revision: 1, keyId: await keyId(master), password: await wrapPassword(master, password), recovery, passkeys: [], previous: [] };
   return { vault, master, recoveryText };
 }
 
@@ -63,10 +64,11 @@ export async function addPasskey(vault, master, { credentialId, prf, name }) {
 
 /** For an exposed password: a new master key, with the older ones kept inside it until every file has been re-encrypted. */
 export async function startReset(vault, master, password) {
+  master = master.slice();
   const olds = [master, ...await previousMasters(vault, master)];
   const fresh = await createVault({ password }), key = await previousKey(fresh.master);
   const previous = await Promise.all(olds.map(async (m) => ({ keyId: await keyId(m), wrapped: b64(await wrapMaster(m, key, "previous")) })));
-  return { ...fresh, vault: { ...fresh.vault, vaultId: vault.vaultId, previous } };
+  return { ...fresh, vault: { ...fresh.vault, vaultId: vault.vaultId, revision: vault.revision + 1, previous } };
 }
 
 export async function previousMasters(vault, master) {
@@ -74,7 +76,7 @@ export async function previousMasters(vault, master) {
   return Promise.all(vault.previous.map((p) => unwrapMaster(unb64(p.wrapped), key, "previous")));
 }
 
-export const finishReset = (vault) => ({ ...vault, previous: [] });
+export const finishReset = (vault) => ({ ...vault, revision: vault.revision + 1, previous: [] });
 
 export const writeVault = (vault) => new TextEncoder().encode(JSON.stringify(vault, null, 2));
 
@@ -84,7 +86,7 @@ export function readVault(bytes) {
   const WRAPPED = 4 + 12 + 32 + 16;
   let v;
   try { v = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)); } catch { need(false); }
-  need(v && v.format === 1 && /^[0-9a-f]{32}$/.test(v.vaultId) && /^[0-9a-f]{8}$/.test(v.keyId));
+  need(v && v.format === 1 && /^[0-9a-f]{32}$/.test(v.vaultId) && /^[0-9a-f]{8}$/.test(v.keyId) && Number.isSafeInteger(v.revision) && v.revision > 0);
   need(v.password && v.recovery && Array.isArray(v.passkeys) && Array.isArray(v.previous));
   need(Number.isInteger(v.password.iterations) && v.password.iterations >= ITERATIONS && v.password.iterations <= 10000000);
   size(v.password.salt, 16); size(v.password.wrapped, WRAPPED); size(v.recovery.wrapped, WRAPPED);

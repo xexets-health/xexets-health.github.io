@@ -1,17 +1,18 @@
 // The screens. What they do lives in keeper.js.
-import { el, p, field, form, action, show, say, when, count } from "./ui.js";
+import { el, p, field, form, action, show, guard, say, when, count } from "./ui.js";
 import { Keeper } from "./keeper.js";
 import { OneDrive, createSignIn } from "./onedrive.js";
 import { openLocal } from "./local.js";
 import { checkPassword, generatePassword } from "./secrets.js";
 import { unb64 } from "./vault.js";
+import { randomBytes } from "./crypto.js";
 import { listNotes, saveNote, deleteNote, sameGroup } from "./notes.js";
 import { CONFIG } from "../config.js";
 
 const root = document.documentElement, LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
 const ua = navigator.userAgent, device = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1) ? "iPad" : /Mac/.test(ua) ? "Mac" : "device";
 const TOUCH = { iPhone: "Face ID", iPad: "Face ID or Touch ID", Mac: "Touch ID" }[device] || "a passkey";
-let keeper, signin, local, canTouch = false, editor = null, dirty = false;
+let keeper, signin, local, canTouch = false, editor = null, dirty = false, soon = null, leaving = false;
 
 // ------------------------------------------------------------------ shared pieces
 const back = (label, go) => el("button", { type: "button", class: "plain", onclick: go }, label);
@@ -35,10 +36,9 @@ function newPassword() {
 }
 
 /** Shows a new recovery code, then makes sure it was written down. done() runs only after that. */
-function recoveryCode({ text, done, doneLabel, cancel, step }) {
+function recoveryCode({ text, done, doneLabel, cancel, setup = false }) {
   const groups = text.split("-");
-  const showIt = () => show({ title: "Your recovery code", locked: !keeper.unlocked, body: [
-    step && p(step),
+  const showIt = () => show({ title: "Your recovery code", locked: setup, body: [
     p("If you forget your password, this code is the only way back to your records. Nobody can reset it for you."),
     el("div", { class: "paper" }, el("p", { class: "print-only" }, "Health Records recovery code"),
       el("ol", { class: "code", "aria-label": "Recovery code" }, groups.map((g) => el("li", {}, g))),
@@ -50,7 +50,7 @@ function recoveryCode({ text, done, doneLabel, cancel, step }) {
   const check = () => {
     const first = Math.floor(Math.random() * groups.length), second = (first + 1 + Math.floor(Math.random() * (groups.length - 1))) % groups.length;
     const asked = [first, second].sort((a, b) => a - b).map((n) => ({ n, f: field(`Group ${n + 1} of ${groups.length}`, { autocomplete: "off", class: "codebox", maxlength: "8" }) }));
-    show({ title: "Check your copy", locked: !keeper.unlocked, body: [p("Type these two groups from the paper."),
+    show({ title: "Check your copy", locked: setup, body: [p("Type these two groups from the paper."),
       form(doneLabel, async () => {
         for (const { n, f } of asked) if (!sameGroup(f.value, groups[n])) throw new Error(`Group ${n + 1} doesn't match. Compare it with the code.`);
         await done();
@@ -78,7 +78,7 @@ function setUp({ setAside = false } = {}) {
     p("You'll use it to open your records on any device. Nobody can reset it for you, so choose one you'll remember or save it in your password manager."),
     form("Continue", async () => {
       const { recoveryText } = await keeper.prepare(pass.read());
-      recoveryCode({ text: recoveryText, doneLabel: "Finish setting up", done: async () => { await keeper.finishSetup({ setAside }); await remember(); offerTouch(); } });
+      recoveryCode({ setup: true, text: recoveryText, doneLabel: "Finish setting up", done: async () => { await keeper.finishSetup({ setAside }); await remember(); offerTouch(); } });
     }, userName(), pass.node)] });
 }
 
@@ -90,25 +90,36 @@ function offerTouch() {
     canTouch && touchButton(next, "main"),
     el("button", { type: "button", class: canTouch ? "plain" : "main", onclick: next }, canTouch ? "Not now" : "Open my records")] });
 }
-function touchButton(done, cls) {
+/** now: the current-password field, when the password is needed. */
+function touchButton(done, cls, now) {
   const a = action(`Use ${TOUCH}`, async () => {
-    if (await keeper.addPasskey(device === "device" ? "Other device" : device)) return done();
+    if (now && !now.value) throw new Error("Type your current password first.");
+    if (await keeper.addPasskey(device === "device" ? "Other device" : device, now?.value).catch(wrongCurrent)) return done();
     a.querySelector("button").textContent = "Finish turning it on";
     throw new Error("One more step: press the button again to confirm.");
   }, cls);
   return a;
 }
+function touchScreen() {
+  const now = currentField("Current password");
+  show({ title: `Open with ${TOUCH}`, tabs: tabs(""), body: [p(`Turn this on only if nobody else can unlock this ${device}.`), userName(), now.node, touchButton(settings, "main", now), back("Cancel", settings)] });
+}
+function removeTouch(k) {
+  const now = currentField("Current password");
+  show({ title: `Turn it off on ${k.name}?`, tabs: tabs(""), body: [p("That device will ask for the password. An older copy of your key file could still open with it, so if the device was lost or stolen, use “My password was exposed” as well."),
+    form("Turn off", async () => { await keeper.removePasskey(unb64(k.id), now.value).catch(wrongCurrent); settings(); }, userName(), now.node), back("Cancel", settings)] });
+}
 
 async function unlock(note) {
   const touch = canTouch && await keeper.hasPasskey();
-  if (keeper.unlocked) return;
+  const vaultChanged = (e) => { if (["vault-older", "vault-replaced", "vault-missing"].includes(e.code)) { boot(); return true; } };
   const pass = currentField("Password", touch ? {} : { autofocus: true });
   show({ title: "Locked", locked: true, body: [
     note && p(note),
-    touch && action(`Open with ${TOUCH}`, async () => { await keeper.unlockPasskey(); await opened(); }, "main"),
+    touch && action(`Open with ${TOUCH}`, async () => { try { await keeper.unlockPasskey(); } catch (e) { if (vaultChanged(e)) return; throw e; } await opened(); }, "main"),
     form("Open", async () => {
       try { await keeper.unlockPassword(pass.value); }
-      catch (e) { if (e.code !== "auth") throw e; pass.input.select(); throw new Error("That password didn't open your records. Check it and try again."); }
+      catch (e) { if (vaultChanged(e)) return; if (e.code !== "auth") throw e; pass.input.select(); throw new Error("That password didn't open your records. Check it and try again."); }
       await opened();
     }, userName(), pass.node),
     back("Use recovery code", withCode)] });
@@ -119,7 +130,7 @@ function withCode() {
   const code = field("Recovery code", { autocomplete: "off", class: "codebox", hint: "Capital letters and dashes don't matter.", autofocus: true });
   show({ title: "Open with your recovery code", locked: true, body: [form("Open", async () => {
     try { await keeper.unlockRecovery(code.value); }
-    catch (e) { throw e.code === "auth" ? new Error("This code is complete, but it isn't the current one for these records. An older code stops working once it's replaced.") : e; }
+    catch (e) { throw e.code === "auth" ? new Error("This code is complete, but it isn't the current one for these records. It may have been replaced by a newer one.") : e; }
     await opened();
   }, code.node), back("Use password", () => unlock())] });
 }
@@ -130,7 +141,7 @@ function mustChoose() {
     form("Save new password", async () => { await keeper.changePassword(null, pass.read()); await opened(); }, userName(), pass.node)] });
 }
 
-const remember = () => local.set("account", signin.accountId);
+const remember = async () => { if (signin.accountId) await local.set("account", signin.accountId); };
 
 async function opened() {
   if (document.hidden) keeper.session.hidden();
@@ -139,8 +150,14 @@ async function opened() {
   if (keeper.mustSetPassword) return mustChoose();
   if (keeper.trouble) return troubleScreen();
   keeper.finishingReset.then(refresh);
-  const draft = await keeper.loadDraft();
-  if (draft) return edit(draft, "Your unfinished note was kept.");
+  await resume();
+}
+
+/** Back to an unfinished note if there is one, otherwise the list. */
+async function resume() {
+  const draft = keeper.unlocked && !keeper.trouble && await keeper.loadDraft();
+  if (draft && !(draft.id && keeper.records.items[draft.id]?.text === draft.text)) return edit(draft, "Your unfinished note was kept.");
+  if (draft) await keeper.dropDraft();   // it had been saved after all
   home();
 }
 
@@ -162,7 +179,7 @@ function state() {
   else if (keeper.source === "device") add("OneDrive can't be reached. You're seeing this device's copy.", action("Try again", sync, "second"));
   if (keeper.vault.previous.length) add(keeper.resetProblem ? "Some files still use the old key. The app will try again next time you open it." : "Still locking your files with the new key. You can carry on.");
   if (keeper.store.backupProblem) add("This week's backup didn't work. The app will try again with your next change.");
-  if (keeper.strandedCopy) add("This device had changes that weren't sent before the password was reset elsewhere. They can't be opened any more, so check that your latest notes are here.");
+  if (keeper.archived) add(`This ${device} still has notes locked with an earlier password. Open them to add them here.`, el("button", { type: "button", class: "second", onclick: archiveScreen }, "Open them"));
   return out;
 }
 
@@ -181,20 +198,34 @@ function home() {
 }
 
 function edit(note = { text: "" }, message) {
-  screen = "note"; dirty = !!message; editor = { id: note.id, changed: note.changed, text: note.text };
-  const text = field("Note", { type: "textarea", rows: "10", autocapitalize: "sentences", autocorrect: "on", spellcheck: "true", autofocus: true, oninput: () => { editor.text = text.value; dirty = true; } });
+  if (!keeper.unlocked) return;
+  screen = "note"; dirty = !!message;
+  // A new note gets its ID now, so saving it twice can't make two.
+  const mine = editor = { id: note.id || newId(), changed: note.changed, text: note.text }, exists = !!note.changed;
+  const text = field("Note", { type: "textarea", rows: "10", autocapitalize: "sentences", autocorrect: "on", spellcheck: "true", autofocus: true, oninput: () => {
+    mine.text = text.value; dirty = true;
+    clearTimeout(soon); soon = setTimeout(() => keeper.saveDraft().catch(() => {}), 1000);
+  } });
   text.input.value = note.text;
-  const done = async (change) => { await keeper.save(change); await finishEditing(); home(); };
-  show({ title: note.id ? "Edit note" : "New note", tabs: tabs(""), body: [message && p(message),
-    form("Save note", async () => { if (!text.value.trim()) throw new Error("Write something first."); await done((r) => { saveNote(r, { ...note, text: text.value }); }); }, text.node),
+  const done = async (change) => {
+    text.input.readOnly = true;   // nothing typed now would be saved
+    try {
+      await keeper.save(change);
+      if (editor !== mine) return;   // locked meanwhile, and perhaps opened again: leave that draft alone
+      await finishEditing(); home();
+    } finally { text.input.readOnly = false; }
+  };
+  show({ title: exists ? "Edit note" : "New note", tabs: tabs(""), body: [message && p(message),
+    form("Save note", async () => { if (!text.value.trim()) throw new Error("Write something first."); await done((r) => { saveNote(r, { ...mine, text: text.value }); }); }, text.node),
     back("Cancel", () => leaveEditor(home)),
-    note.id && sure("Delete note", "Delete this note from all your devices?", () => done((r) => { deleteNote(r, note); }))] });
+    exists && sure("Delete note", "Delete this note from all your devices?", () => done((r) => { deleteNote(r, note); }))] });
 }
-const finishEditing = async () => { editor = null; dirty = false; await keeper.dropDraft(); };
+const newId = () => [...randomBytes(16)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const finishEditing = async () => { clearTimeout(soon); editor = null; dirty = false; await keeper.dropDraft(); };
 
 /** Asks before throwing away typing. */
 function leaveEditor(go) {
-  if (!editor || !dirty) { editor = null; return go(); }
+  if (!editor || !dirty) { clearTimeout(soon); editor = null; return go(); }
   const kept = editor;
   show({ title: "Leave without saving?", tabs: null, body: [p("What you typed in this note isn't saved yet."),
     el("button", { type: "button", class: "main", onclick: () => edit(kept, "Not saved yet.") }, "Keep writing"),
@@ -214,7 +245,7 @@ function sure(label, question, work) {
 // ------------------------------------------------------------------ something is wrong with the records
 function troubleScreen() {
   editor = null; screen = "trouble";
-  const t = keeper.trouble, fix = (label, work, cls = "main") => action(label, async () => { await work(); home(); }, cls), body = [];
+  const t = keeper.trouble, fix = (label, work, cls = "main") => action(label, async () => { await work(); await resume(); }, cls), body = [];
   let title;
   if (t.code === "rollback") {
     title = "OneDrive has an older copy";
@@ -223,40 +254,53 @@ function troubleScreen() {
       el("dl", {}, row(`This ${device}`, t.device), row("OneDrive", t.onedrive)),
       fix("Keep the newer records", () => keeper.resolveRollback("keep-newer")), el("p", { class: "hint" }, "Anything added only to the older copy is kept too."),
       fix("Use the older copy", () => keeper.resolveRollback("accept-older"), "second"), el("p", { class: "hint" }, "The newer records are saved as a backup first."));
+  } else if (t.code.startsWith("vault-")) {
+    title = "The key file in OneDrive has changed"; body.push(p(`${t.message} Lock the app to see what you can do. Nothing has been changed.`), action("Lock", () => keeper.lock(), "main"));
   } else if (t.code === "newer-format") {
     title = "This app needs updating"; body.push(p("Your records were saved by a newer version of the app. Reload to update it."), action("Reload", async () => { await (await navigator.serviceWorker?.getRegistration())?.update().catch(() => {}); setTimeout(() => location.reload(), 3000); }, "main"));
   } else if (t.code === "key") {
     title = "The password was reset"; body.push(p("Your records now use a new password, set on another device. Lock the app, then open it with that password."), action("Lock", () => keeper.lock(), "main"));
   } else {
-    title = t.code === "missing" ? "The records file is missing" : "The records file is damaged";
-    body.push(p(t.code === "missing" ? "It isn't in the app's OneDrive folder any more. Nothing has been changed yet. If you deleted it by mistake, you can also restore it from OneDrive's recycle bin." : "The file in OneDrive can't be read. Nothing has been changed yet. OneDrive may have an earlier version you can restore."));
-    if (keeper.canRestoreHere && t.code === "missing") body.push(fix(`Put back this ${device}'s copy (${count(listNotes(keeper.records).length, "note")})`, () => keeper.restoreMissing()));
+    title = { missing: "The records file is missing", "older-key": "The records file uses a different key" }[t.code] || "The records file is damaged";
+    body.push(p(t.code === "missing" ? "It isn't in the app's OneDrive folder any more. Nothing has been changed yet. If you deleted it by mistake, you can also restore it from OneDrive's recycle bin." : t.code === "older-key" ? "It's probably an older copy, from before your password was reset. Nothing has been changed yet. If you've just reset the password on another device, open the app there first." : "The file in OneDrive can't be read. Nothing has been changed yet. OneDrive may have an earlier version you can restore."));
+    if (keeper.canRestoreHere) body.push(fix(`Put back this ${device}'s copy (${count(listNotes(keeper.records).length, "note")})`, () => keeper.restoreMissing()));
     const list = el("div", {}, p("Looking for backups…"));
-    keeper.listBackups().then((all) => list.replaceChildren(...(all.length ? [el("h2", {}, "Weekly backups"), ...all.reverse().map((b) => fix(`Restore ${when(b.changed)}`, () => keeper.restoreBackup(b.name), "second"))] : [p("There are no backups yet.")])),
+    keeper.listBackups().then((all) => list.replaceChildren(...(all.length ? [el("h2", {}, "Weekly backups"), ...all.reverse().map((b) => fix(`Restore ${when(b.made)}`, () => keeper.restoreBackup(b.name), "second"))] : [p("There are no backups yet.")])),
       (e) => list.replaceChildren(p(`Backups couldn't be listed. ${e.message}`)));
-    body.push(list, action("Check again", async () => { await keeper.sync(); home(); }, "second"));
+    body.push(list, action("Check again", async () => { await keeper.sync(); await resume(); }, "second"));
   }
   body.push(back("Lock", () => keeper.lock()));
   show({ title, body });
+}
+
+/** Notes this device kept from before a reset, or from another vault. */
+function archiveScreen() {
+  screen = "archive";
+  const now = field("Earlier password", { type: "password", autocomplete: "off", hint: `The one you used on this ${device} before ${when(keeper.archived.at)}.` });
+  show({ title: "Notes from before", tabs: tabs(""), body: [p("They were kept because they may not be in OneDrive. Opening them adds them to your records."),
+    form("Add them to my records", async () => { await keeper.openArchive(now.value).catch(wrongCurrent); await resume(); }, now.node), back("Later", home),
+    sure("Delete them", "Notes that exist only here will be gone.", async () => { await keeper.dropArchive(); home(); })] });
 }
 
 // ------------------------------------------------------------------ settings
 async function settings() {
   if (!keeper.unlocked) return;
   screen = "settings";
-  const here = await local.get("passkey"), row = (label, go) => el("li", {}, el("button", { type: "button", onclick: go }, label));
+  const here = await local.get("passkey");
+  if (screen !== "settings") return;
+  const row = (label, go) => el("li", {}, el("button", { type: "button", onclick: go }, label));
   show({ title: "Settings", tabs: tabs("settings"), body: [
     el("button", { type: "button", class: "main", onclick: () => keeper.lock() }, "Lock now"),
     el("ul", { class: "rows" }, row("Change password", changePasswordScreen), row("Make a new recovery code", newCodeScreen), row("My password was exposed", exposedScreen)),
     el("h2", {}, "Opening without the password"),
     keeper.vault.passkeys.length ? el("ul", { class: "devices" }, keeper.vault.passkeys.map((k) => el("li", {},
       el("span", {}, k.name, k.id === here?.id ? " (this device)" : "", el("span", { class: "hint" }, `Added ${when(k.created)}`)),
-      action("Remove", async () => { await keeper.removePasskey(unb64(k.id)); settings(); }, "plain")))) : p("Every device asks for the password."),
-    canTouch && !here && touchButton(settings, "second"),
+      el("button", { type: "button", class: "plain", onclick: () => removeTouch(k) }, "Turn off")))) : p("Every device asks for the password."),
+    canTouch && !here && el("button", { type: "button", class: "second", onclick: touchScreen }, `Use ${TOUCH}`),
     el("h2", {}, "This device"),
     p(signin.username ? `Signed in to OneDrive as ${signin.username}.` : "Signed in to OneDrive."),
     sure("Remove my data from this device", `This removes the copy kept on this ${device} and signs you out. ${keeper.unsent ? "Changes that haven't reached OneDrive will be lost." : "Your records stay in OneDrive."}`,
-      async () => { await keeper.forgetDevice(); await signin.signOut(); })] });
+      async () => { leaving = true; await keeper.forgetDevice(); await signin.signOut(); })] });
 }
 
 function changePasswordScreen() {
@@ -264,11 +308,11 @@ function changePasswordScreen() {
   show({ title: "Change password", tabs: tabs(""), body: [p("If someone else may know your current password, use “My password was exposed” instead. It also changes the key that locks your files."),
     form("Save new password", async () => { await keeper.changePassword(now.value, pass.read()).catch(wrongCurrent); say("New password saved."); settings(); }, userName(), now.node, pass.node), back("Cancel", settings)] });
 }
-function wrongCurrent(e) { throw e.code === "auth" ? new Error("The current password isn't right.") : e; }
+function wrongCurrent(e) { throw e.code === "auth" ? new Error("That password isn't right.") : e; }
 
 function newCodeScreen() {
   const now = currentField("Current password");
-  show({ title: "Make a new recovery code", tabs: tabs(""), body: [p("Your old code stops working once you've checked the new one."),
+  show({ title: "Make a new recovery code", tabs: tabs(""), body: [p("Use this if you've lost the paper but nobody else could have it. The app stops accepting the old code, but the old code still opens earlier copies of your key file that OneDrive keeps for a while. If someone may have seen it, use “My password was exposed” instead."),
     form("Continue", async () => {
       const { recoveryText } = await keeper.prepareRecovery(now.value).catch(wrongCurrent);
       recoveryCode({ text: recoveryText, doneLabel: "Replace the old code", cancel: settings, done: async () => { await keeper.commitRecovery(); say("New recovery code saved."); settings(); } });
@@ -307,10 +351,21 @@ function otherAccount() {
     sure("Use this account instead", `The copy on this ${device} will be removed. Changes that haven't reached the other account's OneDrive will be lost.`, async () => { await keeper.forgetDevice(); await remember(); await boot(); })] });
 }
 
+/** OneDrive's vault.json has gone, is older, or belongs to another vault. Nothing changes until one of these is chosen. */
+function vaultChoice(at) {
+  const putBack = async () => { await keeper.putVaultBack(); await boot(); };
+  if (at === "vault-missing") return show({ title: "A file is missing from OneDrive", locked: true, body: [p(`vault.json, which unlocks your records, isn't in the app's folder any more. This ${device} still has a copy.`), action("Put it back", putBack, "main")] });
+  const older = at === "vault-older";
+  show({ title: older ? "OneDrive has an older key file" : "OneDrive has a different vault", locked: true, body: [
+    p(older ? `vault.json in OneDrive is older than the copy on this ${device}. This happens when an earlier version is restored. It would bring back your earlier password.` : `This ${device} was used with another vault. Someone may have set the app up again, or deleted its files.`),
+    action(older ? "Put the newer one back" : `Use this ${device}'s vault`, putBack, "main"), el("p", { class: "hint" }, older ? "Your current password keeps working." : "The other vault's files are moved aside, not deleted."),
+    sure(older ? "Use the older one" : "Use the vault in OneDrive", older ? "You'll need the password from that time. What this device has is kept." : `You'll need that vault's password. Notes on this ${device} are kept, and you can add them after opening it.`, async () => { await keeper.useOneDriveVault(); await boot(); })] });
+}
+
 async function boot() {
   const vaultHere = await local.get("vault");
   let known;
-  try { known = await signin.init(await local.get("account")); }
+  try { known = await signin.init(await local.get("account")); if (signin.failed && !known) return connect("Signing in didn't finish. Try again."); }
   catch { if (!vaultHere) return problem("Couldn't reach Microsoft sign-in", "Check your connection and try again."); known = true; }
   if (signin.accountChanged && vaultHere) return otherAccount();
   if (!known && !vaultHere) return connect();
@@ -318,8 +373,7 @@ async function boot() {
     const at = await keeper.start();
     if (at === "locked") return unlock();
     if (at === "new") return setUp();
-    if (at === "vault-missing") return show({ title: "A file is missing from OneDrive", locked: true, body: [p(`vault.json, which unlocks your records, isn't in the app's folder any more. This ${device} still has a copy.`),
-      action("Put it back", async () => { await keeper.putVaultBack(); await boot(); }, "main"), back("Open this device's copy", () => unlock())] });
+    if (at !== "leftover") return vaultChoice(at);
     show({ title: "The key file is missing", locked: true, body: [p("OneDrive has encrypted records, but not vault.json, the file that unlocks them. Look for it in OneDrive's recycle bin and restore it, or open the app on a device you've used before."),
       action("Check again", boot, "main"), sure("Start again with an empty vault", "The old records are moved aside, not deleted, but they can't be opened without vault.json.", () => setUp({ setAside: true }))] });
   } catch (e) {
@@ -331,7 +385,11 @@ async function boot() {
 async function run() {
   if (self !== top) return show({ title: "Open this app directly", locked: true, body: p("For your safety, it doesn't run inside another page.") });
   const cover = (on) => root.classList.toggle("covered", on);
-  const events = { session: { onCover: cover }, onLocked: () => { editor = null; dirty = false; screen = ""; say(""); boot(); } };
+  const events = { session: { onCover: cover }, onLocked: () => {
+    clearTimeout(soon); editor = null; dirty = false; screen = ""; say("");
+    show({ title: "Locked", locked: true, body: null });   // at once: nothing below may wait with records on the page
+    if (!leaving) boot().catch(cantStart);
+  } };
   if (LOCAL && new URLSearchParams(location.search).has("demo")) {
     ({ keeper, signin, local } = await (await import("../tests/demo.mjs")).demo(events, new URLSearchParams(location.search).get("demo")));
     canTouch = true;
@@ -342,6 +400,7 @@ async function run() {
     keeper = new Keeper({ drive: new OneDrive({ getToken: signin.getToken }), local, ...events });
     canTouch = !!await globalThis.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable?.().catch(() => false);
   }
+  guard.allows = (locked) => locked !== keeper.unlocked;   // lock screens only while locked, the rest only while unlocked
   keeper.draft = () => (editor && dirty ? { ...editor } : null);
   const away = () => { cover(true); keeper.session.hidden(); if (keeper.unlocked) keeper.saveDraft().catch(() => {}); };
   const again = async () => { await keeper.session.visible(); if (keeper.unlocked) sync(); };
@@ -352,4 +411,5 @@ async function run() {
   for (const e of ["pointerdown", "keydown", "scroll"]) addEventListener(e, () => keeper.session.activity(), { passive: true, capture: true });
   await boot();
 }
-run().catch((e) => problem("The app couldn't start", `${e.message} Private browsing can cause this, because the app needs to keep an encrypted copy on this device.`, () => location.reload()));
+const cantStart = (e) => problem("The app couldn't start", `${e.message} Private browsing can cause this, because the app needs to keep an encrypted copy on this device.`, () => location.reload());
+run().catch(cantStart);

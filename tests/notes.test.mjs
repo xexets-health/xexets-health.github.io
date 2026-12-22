@@ -27,3 +27,8 @@ test("newest first", () => {
 test("typing back part of the recovery code allows look-alikes", () => {
   assert.ok(sameGroup(" 01ab ", "01AB")); assert.ok(sameGroup("oIaB", "01AB")); assert.ok(!sameGroup("01AC", "01AB")); assert.ok(!sameGroup("", "01AB"));
 });
+
+test("saving the same new note twice doesn't make two", () => {
+  const { r } = start(); saveNote(r, { id: "n1", text: "B" }); saveNote(r, { id: "n1", text: "B" });
+  assert.equal(listNotes(r).filter((n) => n.text === "B").length, 1);
+});

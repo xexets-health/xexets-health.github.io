@@ -2,14 +2,14 @@
 import { createVault, unlockWithPassword, unlockWithRecovery, unlockWithPasskey, changePassword, replaceRecovery, addPasskey, removePasskey,
   startReset, previousMasters, readVault, writeVault, b64, unb64 } from "./vault.js";
 import { VaultError } from "./crypto.js";
-import { RecordStore, setUpVault, EMPTY_SIZE } from "./records.js";
+import { RecordStore, setUpVault, hasLeftovers, putAside, mergeRecords, emptyRecords, putItem } from "./records.js";
 import { ConflictError } from "./onedrive.js";
 import { drafts } from "./local.js";
 import { Session } from "./session.js";
 import { createPasskey, getPrf } from "./passkey.js";
 
 const VAULT = "vault.json", DRAFT = "note";
-const TROUBLE = ["missing", "rollback", "newer-format", "auth", "format", "key"];   // the records can't be used as they are
+const TROUBLE = ["missing", "rollback", "newer-format", "auth", "format", "key", "older-key", "vault-missing", "vault-older", "vault-replaced"];   // the records can't be used as they are
 
 const MESSAGES = {
   locked: "The records are locked.",
@@ -17,6 +17,9 @@ const MESSAGES = {
   changed: "Another device changed the security settings at the same time. Start again.",
   "reset-elsewhere": "The password was reset on another device. Lock the app and unlock it with the new password.",
   "passkey-gone": "Face ID or Touch ID was turned off for this device. Use your password.",
+  "vault-older": "OneDrive has an older copy of the file that unlocks your records.",
+  "vault-replaced": "OneDrive has a different vault from the one on this device.",
+  "older-key": "The records file in OneDrive is locked with a different key.",
   "vault-missing": "The file that unlocks your records is missing from OneDrive.",
 };
 export class KeeperError extends Error {
@@ -25,20 +28,22 @@ export class KeeperError extends Error {
 
 export class Keeper {
   vault = null; store = null; trouble = null; source = null; problem = null; mustSetPassword = false;
+  /** Changes kept from before a reset or another vault: { at }, or null. The old password opens them. */
+  archived = null;
   resetProblem = false; finishingReset = Promise.resolve();
   /** Set by the screens: returns unfinished typing, or null. */
   draft = () => null;
   #turn = 0; #pending = null; #pendingPasskey = null; #refreshing = Promise.resolve(); #closing = Promise.resolve(); #olds = [];
+  #vaultProblem = null; #opening = false; #fresh = false; #keepDraft = true;
 
   constructor({ drive, local, passkeys = { create: createPasskey, get: getPrf }, refreshWait = 1500, session = {}, onLocked = () => {} }) {
     Object.assign(this, { drive, local, passkeys, refreshWait });
-    this.session = new Session({ ...session, onLock: () => this.saveDraft(), onLocked: () => { this.#forget(); onLocked(); } });
+    this.session = new Session({ ...session, onLock: () => (this.#keepDraft ? this.saveDraft() : null), onLocked: () => { this.#forget(); onLocked(); } });
   }
 
   get unlocked() { return this.session.unlocked; }
   get records() { return this.store?.records ?? null; }
   get unsent() { return !!this.store?.unsent; }
-  get strandedCopy() { return !!this.store?.strandedCopy; }
   get canRestoreHere() { return !!this.store?.records; }
   #need() { if (!this.unlocked) throw new KeeperError("locked"); }
   #limit(work) { let t; return Promise.race([work, new Promise((ok) => { t = setTimeout(ok, this.refreshWait); })]).finally(() => clearTimeout(t)); }
@@ -51,31 +56,112 @@ export class Keeper {
   }
   async #adopt(vault) { this.vault = vault; await this.local.set("vault", writeVault(vault)).catch(() => {}); }
 
-  /** "new" | "locked" | "leftover" (records without their key file) | "vault-missing" (this device can put it back) */
+  /** What is odd about OneDrive's vault.json compared with this device's, if anything. Never adopt it then without asking. */
+  #compare(theirs, ours = this.vault) {
+    if (!ours) return null;
+    if (theirs.vaultId !== ours.vaultId) return "vault-replaced";
+    if (theirs.revision < ours.revision) return "vault-older";
+    return theirs.revision === ours.revision && String(writeVault(theirs)) !== String(writeVault(ours)) ? "vault-older" : null;
+  }
+
+  /** "new" | "locked" | "leftover" (records without their key file) | "vault-missing" | "vault-older" | "vault-replaced" */
   async start() {
+    await this.#limit(this.#closing);
+    this.archived = (await this.local.get("archives"))?.at(-1) || null;
     const kept = await this.local.get("vault");
     if (!kept) {
       const f = await this.drive.read(VAULT);
       if (f) { await this.#adopt(readVault(f.bytes)); return "locked"; }
-      const records = await this.drive.read("records.bin");
-      return records && records.bytes.length > EMPTY_SIZE ? "leftover" : "new";
+      return await hasLeftovers(this.drive) ? "leftover" : "new";
     }
     this.vault = readVault(kept);
     // Don't hold up unlocking for a slow connection. Without one, the copy on this device is used.
-    let missing = false;
-    this.#refreshing = this.#read().then(({ vault }) => (this.unlocked ? null : this.#adopt(vault)), (e) => { missing = e.code === "vault-missing"; });
+    this.#refresh();
     await this.#limit(this.#refreshing);
-    return missing ? "vault-missing" : "locked";
+    return this.#vaultProblem || "locked";
   }
-  async putVaultBack() { await this.drive.write(VAULT, await this.local.get("vault")); }
+
+  #refresh() {
+    this.#vaultProblem = null;
+    this.#refreshing = (async () => {
+      const { vault } = await this.#read();
+      if (this.#opening || this.unlocked) return;   // too late: sync() finds out instead
+      this.#vaultProblem = this.#compare(vault);
+      if (!this.#vaultProblem) await this.#change(vault);
+    })().catch((e) => { if (e.code === "vault-missing" && !this.#opening && !this.unlocked) this.#vaultProblem = e.code; });
+  }
+
+  /** Switches this device to another vault.json. If its key is different, anything only this device has is kept first. */
+  async #change(vault) {
+    if (this.vault && vault.keyId !== this.vault.keyId) {
+      const device = await this.local.get("device"), draft = await this.local.get(`draft:${DRAFT}`);
+      if (await this.local.get("unsent") || draft || (device && vault.vaultId !== this.vault.vaultId)) {
+        const entry = { keyId: this.vault.keyId, vaultId: this.vault.vaultId, vault: writeVault(this.vault), device, draft, at: new Date().toISOString() };
+        const others = ((await this.local.get("archives")) || []).filter((a) => a.keyId !== entry.keyId);
+        await this.local.set("archives", [...others, entry]);   // if this fails, nothing below happens
+        this.archived = entry;
+      }
+      await this.local.remove("device"); await this.local.remove("unsent"); await this.local.remove(`draft:${DRAFT}`);
+    }
+    await this.#adopt(vault);
+  }
+
+  /** Puts this device's vault.json back, keeping a copy of the one it replaces. */
+  async putVaultBack() {
+    const f = await this.drive.read(VAULT);
+    if (f) await putAside(this.drive, f.bytes, "json");
+    const mine = readVault(await this.local.get("vault"));
+    let theirs = null;
+    try { theirs = f && readVault(f.bytes); } catch { /* damaged: replace it */ }
+    // Above both, so no device takes it for an older copy.
+    if (theirs && theirs.vaultId === mine.vaultId) mine.revision = Math.max(mine.revision, theirs.revision) + 1;
+    await this.drive.write(VAULT, writeVault(mine), f?.etag ?? null);
+    await this.#adopt(mine);
+  }
+  async useOneDriveVault() { await this.#change((await this.#read()).vault); this.#vaultProblem = null; }
+
+  // ---------------------------------------------------------------- kept from another key
+  async #dropArchive(keyId) {
+    const left = ((await this.local.get("archives")) || []).filter((a) => a.keyId !== keyId);
+    await (left.length ? this.local.set("archives", left) : this.local.remove("archives"));
+    this.archived = left.at(-1) || null;
+  }
+  async dropArchive() { if (this.archived) await this.#dropArchive(this.archived.keyId); }
+
+  /** Adds what was kept to the records, and brings back its draft. password: the one it was locked with. */
+  async openArchive(password) {
+    this.#need();
+    const a = this.archived;
+    if (!a) return;
+    const master = await unlockWithPassword(readVault(a.vault), password);
+    try {
+      if (a.device) {
+        const d = await RecordStore.readDevice(master, a.device), known = a.vaultId === this.vault.vaultId;
+        if (!known || d.mine) await this.save((r) => { r.items = mergeRecords(known ? d.base : emptyRecords(), d.mine || d.base, r).records.items; });
+      }
+      if (a.draft) {
+        const old = drafts({ get: async () => a.draft }, master), value = await old.load(DRAFT);
+        if (value && !await this.loadDraft()) await drafts(this.local, this.session.master).save(DRAFT, value);
+        else if (value?.text) await this.save((r) => { putItem(r, { type: "note", text: value.text }); });
+      }
+    } finally { master.fill(0); }
+    await this.#dropArchive(a.keyId);
+  }
+
+  /** The newest vault.json, as long as it still uses the key this device is unlocked with. */
+  async #readSame() {
+    const r = await this.#read(), problem = this.#compare(r.vault);
+    if (problem) throw new KeeperError(problem);
+    if (r.vault.keyId !== this.vault.keyId) throw new KeeperError("reset-elsewhere");
+    return r;
+  }
 
   /** Applies a change to the newest vault.json, again if another device got there first. */
   async #update(change) {
     this.#need();
     for (let i = 0; i < 4; i++) {
-      const { vault, etag } = await this.#read();
-      if (vault.keyId !== this.vault.keyId) throw new KeeperError("reset-elsewhere");
-      const next = await change(vault);
+      const { vault, etag } = await this.#readSame(), next = { ...await change(vault), revision: vault.revision + 1 };
+      this.#need();   // it may have been locked, and the key wiped, during the change
       try { await this.drive.write(VAULT, writeVault(next), etag); } catch (e) { if (e instanceof ConflictError) continue; throw e; }
       await this.#adopt(next);
       return;
@@ -97,8 +183,8 @@ export class Keeper {
       if ((await this.#read()).vault.keyId !== p.vault.keyId) throw new KeeperError("exists");   // otherwise an earlier try did arrive
     }
     await this.#adopt(p.vault);
-    await this.#openStore(p.master, ++this.#turn);
-    this.#pending = null;
+    await this.#openStore(p.master.slice(), ++this.#turn);   // a copy: if this fails, it can be tried again
+    p.master.fill(0); this.#pending = null; this.#fresh = true;
   }
 
   // ---------------------------------------------------------------- unlocking and locking
@@ -118,7 +204,10 @@ export class Keeper {
   async #unlock(how) {
     const turn = ++this.#turn;
     await this.#limit(this.#refreshing);
-    await this.#openStore(await how(this.vault), turn);
+    if (this.#vaultProblem) throw new KeeperError(this.#vaultProblem);
+    this.#opening = true;
+    try { await this.#openStore(await how(this.vault), turn); } catch (e) { this.#opening = false; this.#refresh(); throw e; }
+    this.#opening = false;
   }
 
   async #openStore(master, turn) {
@@ -140,7 +229,18 @@ export class Keeper {
 
   async #load(store) {
     try { const r = await store.load(); this.source = r.source; this.problem = r.problem || null; return null; }
-    catch (e) { if (TROUBLE.includes(e.code)) return e; throw e; }
+    catch (e) {
+      if (e.code === "key") return this.#whichKey(e);
+      if (TROUBLE.includes(e.code)) return e;
+      throw e;
+    }
+  }
+  /** The records use another key. Was the password reset elsewhere, or is one of the two files an older copy? */
+  async #whichKey(e) {
+    let r;
+    try { r = await this.#read(); } catch (x) { return TROUBLE.includes(x.code) || x.code === "vault-missing" ? x : e; }
+    const problem = this.#compare(r.vault) || (r.vault.keyId === this.vault.keyId ? "older-key" : null);
+    return problem ? new KeeperError(problem) : e;
   }
 
   async lock() { this.#turn++; await this.session.lock(); }
@@ -150,16 +250,20 @@ export class Keeper {
     this.#pending?.master?.fill(0);
     for (const k of this.#olds) k.fill(0);
     Object.assign(this, { store: null, trouble: null, source: null, problem: null, mustSetPassword: false });
-    this.#pending = this.#pendingPasskey = null; this.#olds = [];
+    this.#fresh = false; this.#pending = this.#pendingPasskey = null; this.#olds = [];
   }
 
   /** Leaves OneDrive alone. */
-  async forgetDevice() { this.draft = () => null; await this.lock(); await this.#closing; await this.local.clear(); this.vault = null; }
+  async forgetDevice() {
+    this.#keepDraft = false;
+    try { await this.lock(); await this.#closing; await this.local.clear(); } finally { this.#keepDraft = true; }
+    this.vault = this.archived = null;
+  }
 
   // ---------------------------------------------------------------- unfinished typing
   async saveDraft() {
     const value = this.draft();
-    if (value) await drafts(this.local, this.session.master).save(DRAFT, value);
+    if (value && this.session.held) await drafts(this.local, this.session.master).save(DRAFT, value);
   }
   async loadDraft() {
     this.#need();
@@ -195,8 +299,8 @@ export class Keeper {
 
   // ---------------------------------------------------------------- Face ID / Touch ID
   async hasPasskey() { return !!await this.local.get("passkey"); }
-  /** Returns false when the second prompt was cancelled: call again to finish with the same passkey. */
-  async addPasskey(name) {
+  /** current: the password, needed except straight after setting up or resetting. Returns false when the second prompt was cancelled: call again to finish with the same passkey. */
+  async addPasskey(name, current) {
     this.#need();
     const p = this.#pendingPasskey || await this.passkeys.create();
     this.#pendingPasskey = p;
@@ -204,18 +308,23 @@ export class Keeper {
       if (!p.asked) { p.asked = true; return false; }
       p.prf = await this.passkeys.get(p.credentialId);
     }
-    await this.#update((v) => addPasskey(v, this.session.master, { ...p, name }));
+    await this.#update(async (v) => { await this.#allow(v, current); return addPasskey(v, this.session.master, { ...p, name }); });
     await this.local.set("passkey", { id: b64(p.credentialId) });
     this.#pendingPasskey = null;
     return true;
   }
-  async removePasskey(credentialId) {
-    await this.#update((v) => removePasskey(v, credentialId));
+  async removePasskey(credentialId, current) {
+    await this.#update(async (v) => { await this.#confirm(v, current); return removePasskey(v, credentialId); });
     if ((await this.local.get("passkey"))?.id === b64(credentialId)) await this.local.remove("passkey");
   }
 
   // ---------------------------------------------------------------- password and recovery code
-  async #confirm(vault, current) { (await unlockWithPassword(vault, current)).fill(0); }
+  get needsPassword() { return !this.#fresh; }
+  async #allow(vault, current) { if (!this.#fresh) await this.#confirm(vault, current); }
+  async #confirm(vault, current) {
+    if (typeof current !== "string") throw new VaultError("auth");
+    (await unlockWithPassword(vault, current)).fill(0);
+  }
 
   /** current may be null only straight after unlocking with the recovery code. */
   async changePassword(current, next) {
@@ -231,7 +340,7 @@ export class Keeper {
   /** The new code replaces the old one only at commitRecovery(). */
   async prepareRecovery(current) {
     this.#need();
-    await this.#confirm((await this.#read()).vault, current);
+    await this.#confirm((await this.#readSame()).vault, current);
     const { vault, recoveryText } = await replaceRecovery(this.vault, this.session.master);
     this.#pending = { kind: "recovery", recovery: vault.recovery };
     return { recoveryText };
@@ -247,8 +356,7 @@ export class Keeper {
   /** Nothing changes until commitReset(). */
   async prepareReset(current, next) {
     this.#need();
-    const { vault, etag } = await this.#read();
-    if (vault.keyId !== this.vault.keyId) throw new KeeperError("reset-elsewhere");
+    const { vault, etag } = await this.#readSame();
     await this.#confirm(vault, current);
     this.#pending = { kind: "reset", etag, ...await startReset(vault, this.session.master, next) };
     return { recoveryText: this.#pending.recoveryText };
@@ -256,22 +364,25 @@ export class Keeper {
   /** Safe to call again after a lost connection. Later interruptions finish by themselves after the next unlock. */
   async commitReset(onProgress = () => {}) {
     this.#need();
-    const p = this.#pending;
+    const p = this.#pending, turn = this.#turn;
     if (p?.kind !== "reset") throw new KeeperError("changed");
     const there = await this.#read();
     if (there.vault.keyId !== p.vault.keyId) {   // otherwise an earlier try did arrive
       if (there.etag !== p.etag) throw new KeeperError("changed");
       try { await this.drive.write(VAULT, writeVault(p.vault), p.etag); } catch (e) { throw e instanceof ConflictError ? new KeeperError("changed") : e; }
     }
-    this.#need();
-    this.#pending = null;
+    this.#need();   // if it was locked meanwhile, the next unlock takes the new vault from OneDrive
+    const master = p.master.slice(), draft = await this.loadDraft();
+    await this.store.close();   // anything it was still saving is on this device by now
+    if (turn !== this.#turn) { master.fill(0); throw new KeeperError("locked"); }
+    this.#pending = null; p.master.fill(0);
     await this.#adopt(p.vault);
     await this.local.remove("passkey");
-    const old = this.session.master, closing = this.store.close();
-    await closing;   // anything it was still saving is on this device by now
-    await this.#openStore(p.master, this.#turn);
-    old.fill(0);
+    if (draft) await drafts(this.local, master).save(DRAFT, draft);
+    const old = this.session.master;
     this.onProgress = onProgress;
+    await this.#openStore(master, turn);
+    old.fill(0); this.#fresh = true;
     await this.finishingReset;
     if (this.trouble) throw this.trouble;
   }
@@ -281,7 +392,7 @@ export class Keeper {
     try {
       const { failed } = await store.continueReset((n, of) => this.onProgress(n, of));
       this.resetProblem = failed.length > 0;
-      if (!failed.length && store === this.store) await this.#adopt({ ...this.vault, previous: [] });
+      if (!failed.length && store === this.store) await this.#adopt((await this.#readSame()).vault);
     } catch (e) { this.resetProblem = true; throw e; }
   }
 }

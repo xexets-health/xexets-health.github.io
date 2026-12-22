@@ -197,16 +197,20 @@ export function createSignIn({ clientId, redirectUri = location.origin + locatio
     auth: { clientId, authority: "https://login.microsoftonline.com/consumers", redirectUri },
     cache: { cacheLocation: "localStorage" },
   });
-  let account = null, accountChanged = false;
+  let account = null, accountChanged = false, failed = false;
   return {
     get accountId() { return account?.homeAccountId || null; },
     get username() { return account?.username || ""; },
     /** True when the person just signed in with a different account from the remembered one. */
     get accountChanged() { return accountChanged; },
+    /** True when Microsoft sign-in was cancelled or refused just now. */
+    get failed() { return failed; },
     /** remembered: accountId from last time. Returns whether someone is signed in. */
     async init(remembered = null) {
       await app.initialize();
-      const back = (await app.handleRedirectPromise())?.account, known = app.getAllAccounts();
+      let back = null;
+      try { back = (await app.handleRedirectPromise())?.account; } catch { failed = true; }
+      const known = app.getAllAccounts();
       account = back || (remembered ? known.find((a) => a.homeAccountId === remembered) : known[0]) || null;
       accountChanged = !!(back && remembered && back.homeAccountId !== remembered);
       return !!account;
@@ -215,6 +219,7 @@ export function createSignIn({ clientId, redirectUri = location.origin + locatio
     signOut: () => app.logoutRedirect({ account }),
     /** Never leaves the page: on code "signin", keep any unsaved work first, then call signIn(). */
     async getToken({ force = false } = {}) {
+      if (!account) throw new DriveError("Please sign in to Microsoft.", { code: "signin" });
       try {
         // No hidden-frame renewal: the page's policy blocks it, and browsers increasingly do too.
         return (await app.acquireTokenSilent({ scopes: SCOPES, account, forceRefresh: force, cacheLookupPolicy: msal.CacheLookupPolicy.AccessTokenAndRefreshToken })).accessToken;

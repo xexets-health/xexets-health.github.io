@@ -11,9 +11,15 @@ export class Session {
   }
 
   get unlocked() { return !!this.#key && !this.#locking; }
+  /** The key is still here, even if locking has begun. */
+  get held() { return !!this.#key; }
   get master() { if (!this.#key) throw new Error("The records are locked."); return this.#key; }
 
-  unlock(master) { this.#key = master; this.#hiddenAt = null; this.#last = this.now(); this.#schedule(); }
+  /** While already unlocked this only swaps the key: it doesn't restart either clock. */
+  unlock(master) {
+    if (!this.#key) { this.#hiddenAt = null; this.#last = this.now(); }
+    this.#key = master; this.#schedule();
+  }
 
   #schedule() {
     this.timers.clear(this.#timer);

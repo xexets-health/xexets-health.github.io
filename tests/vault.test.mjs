@@ -86,7 +86,7 @@ test("damaged or strange vault files are refused", () => {
   const bad = (change) => { const v = structuredClone(good); change(v); return new TextEncoder().encode(JSON.stringify(v)); };
   const no = (b, m) => assert.throws(() => V.readVault(b), (e) => e instanceof VaultError && e.code === "format", m);
   no(new Uint8Array(0)); no(new TextEncoder().encode("{")); no(new TextEncoder().encode("null")); no(V.writeVault(withPhone).slice(0, -5));
-  for (const k of ["format", "vaultId", "keyId", "password", "recovery", "passkeys", "previous"]) no(bad((v) => delete v[k]), k);
+  for (const k of ["format", "vaultId", "revision", "keyId", "password", "recovery", "passkeys", "previous"]) no(bad((v) => delete v[k]), k);
   no(bad((v) => (v.format = 2)));
   no(bad((v) => (v.password.iterations = 1000)));
   no(bad((v) => (v.password.iterations = 1e9)));
@@ -107,4 +107,9 @@ test("the file gives nothing away", async () => {
     for (const m of [base.master, r.master, phone.prf]) secrets.push(hex(m), Buffer.from(m).toString("base64"));
     for (const s of secrets) assert.ok(!text.includes(s));
   }
+});
+
+test("a reset and its finish count as newer versions", async () => {
+  const r = await V.startReset(base.vault, base.master, P2);
+  assert.ok(r.vault.revision > base.vault.revision); assert.ok(V.finishReset(r.vault).revision > r.vault.revision);
 });

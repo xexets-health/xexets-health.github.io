@@ -350,3 +350,11 @@ test("signing in with a different account is noticed", async () => {
   assert.deepEqual([s.accountId, s.accountChanged], ["2", true]);
   const t = accounts([one], one); await t.init("1"); assert.equal(t.accountChanged, false);
 });
+
+test("a cancelled Microsoft sign-in keeps the remembered account, or asks to sign in", async () => {
+  class PublicClientApplication { initialize() {} async handleRedirectPromise() { throw new Error("access_denied"); } getAllAccounts() { return this.all; } }
+  const make = (all) => createSignIn({ clientId: "x", redirectUri: "https://app.example/", msal: { PublicClientApplication: class extends PublicClientApplication { all = all; } } });
+  const s = make([one, two]); assert.equal(await s.init("2"), true); assert.equal(s.accountId, "2"); assert.equal(s.failed, true);
+  const none = make([]); assert.equal(await none.init(), false);
+  await assert.rejects(none.getToken(), (e) => e.code === "signin");
+});

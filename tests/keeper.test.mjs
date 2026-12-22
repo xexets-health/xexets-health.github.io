@@ -63,7 +63,7 @@ test("key file gone from OneDrive but still on this device: it can be put back",
   const again = device(drive, mac.disk);
   assert.equal(await again.start(), "vault-missing");
   await again.putVaultBack();
-  assert.deepEqual(drive.files.get("vault.json").bytes, bytes);
+  assert.equal(readVault(drive.files.get("vault.json").bytes).keyId, readVault(bytes).keyId);
   assert.equal(await again.start(), "locked"); await again.unlockPassword(P1); assert.deepEqual(texts(again), ["one"]);
 });
 
@@ -93,7 +93,7 @@ test("Face ID: set up, unlock, remove", async () => {
   await mac.addPasskey("Mac"); assert.equal(await mac.hasPasskey(), true); await mac.lock();
   const k = device(drive, mac.disk); await k.start(); await k.unlockPasskey(); assert.equal(k.unlocked, true);
   assert.deepEqual(k.vault.passkeys.map((p) => p.name), ["Mac"]);
-  await k.removePasskey(PHONE.credentialId);
+  await k.removePasskey(PHONE.credentialId, P1);
   assert.equal(vaultIn(drive).passkeys.length, 0); assert.equal(await k.hasPasskey(), false);
 });
 
@@ -105,7 +105,7 @@ test("Face ID whose second prompt was cancelled is finished with the same passke
 
 test("Face ID removed from another device: told so, and forgotten here", async () => {
   const { drive, mac } = await ready(); await mac.addPasskey("Mac"); await mac.lock();
-  const f = drive.files.get("vault.json"); await drive.write("vault.json", writeVault(removePasskey(readVault(f.bytes), PHONE.credentialId)), f.etag);
+  const f = drive.files.get("vault.json"), v = readVault(f.bytes); await drive.write("vault.json", writeVault({ ...removePasskey(v, PHONE.credentialId), revision: v.revision + 1 }), f.etag);
   const k = device(drive, mac.disk); await k.start();
   await assert.rejects(k.unlockPasskey(), code("passkey-gone")); assert.equal(await k.hasPasskey(), false);
 });
@@ -125,7 +125,7 @@ test("a device that remembers the old password file picks up the new one", async
 
 test("two devices changing the key file at once keep both changes", async () => {
   const { drive, mac } = await ready(), phone = device(drive); await phone.start(); await phone.unlockPassword(P1);
-  await Promise.all([mac.changePassword(P1, P2), phone.addPasskey("iPhone")]);
+  await Promise.all([mac.changePassword(P1, P2), phone.addPasskey("iPhone", P1)]);
   const v = vaultIn(drive); assert.equal(v.passkeys.length, 1);
   const k = device(drive); await k.start(); await k.unlockPassword(P2);
 });
@@ -180,12 +180,23 @@ test("exposed password, stopped anywhere: opens with the new password if it took
   }
 });
 
-test("another device after a reset: asked to unlock again, and an unsent change isn't sent with the old key", async () => {
+test("another device after a reset: unsent changes come back with the old password", async () => {
   const { drive, mac } = await ready(), phone = device(drive); await phone.start(); await phone.unlockPassword(P1);
-  await mac.prepareReset(P1, P2); await mac.commitReset();
+  await mac.prepareReset(P1, P2); await mac.commitReset(); await add(mac, "from the Mac");
   const r = await add(phone, "late"); assert.deepEqual([r.sent, r.problem], [false, "key"]);
-  await assert.rejects(phone.sync(), code("key"));
-  await phone.lock(); await phone.start(); await phone.unlockPassword(P2); assert.equal(phone.strandedCopy, true);
+  phone.draft = () => ({ text: "half typed" }); await phone.lock(); phone.draft = () => null;
+  assert.equal(await phone.start(), "locked"); await phone.unlockPassword(P2); assert.ok(phone.archived);
+  await phone.lock(); await phone.start(); await phone.unlockPassword(P2); assert.ok(phone.archived, "still offered next time");
+  await assert.rejects(phone.openArchive(P3), code("auth"));
+  await phone.openArchive(P1); assert.equal(phone.archived, null);
+  assert.deepEqual(texts(phone), ["from the Mac", "late"]); assert.deepEqual(await phone.loadDraft(), { text: "half typed" });
+  await mac.sync(); assert.deepEqual(texts(mac), ["from the Mac", "late"]);
+});
+
+test("another device after a reset, with nothing unsent: no question, and the old key file is gone", async () => {
+  const { drive, mac } = await ready(), phone = device(drive); await phone.start(); await phone.unlockPassword(P1); await phone.lock();
+  await mac.prepareReset(P1, P2); await mac.commitReset();
+  await phone.start(); await phone.unlockPassword(P2); assert.equal(phone.archived, null);
 });
 
 test("drafts survive locking and are readable only when unlocked", async () => {
@@ -218,4 +229,85 @@ test("records missing: unlocked enough to repair, and repaired from this device"
   const k = device(drive, mac.disk); await k.start(); await k.unlockPassword(P1);
   assert.equal(k.trouble.code, "missing"); assert.equal(k.canRestoreHere, true);
   await k.restoreMissing(); assert.equal(k.trouble, null); assert.deepEqual(texts(k), ["one"]);
+});
+
+// ------------------------------------------------------------------ found by the independent review
+const vaultVersion = (drive, n) => drive.restore("vault.json", n);
+
+test("a different vault in OneDrive never replaces this device's without asking, and its records can be added", async () => {
+  const { drive, mac } = await ready(); await add(mac, "one"); await mac.lock();
+  await drive.remove("vault.json"); await drive.remove("records.bin");
+  const phone = device(drive); assert.equal(await phone.start(), "new"); await phone.prepare(P2); await phone.finishSetup(); await add(phone, "new one"); await phone.lock();
+  const k = device(drive, mac.disk); assert.equal(await k.start(), "vault-replaced");
+  await k.useOneDriveVault(); assert.equal(await k.start(), "locked"); await k.unlockPassword(P2); assert.deepEqual(texts(k), ["new one"]);
+  await k.openArchive(P1); assert.deepEqual(texts(k), ["new one", "one"]);
+});
+
+test("a different vault in OneDrive: this device's can be put back, and nothing is thrown away", async () => {
+  const { drive, mac } = await ready(); await add(mac, "one"); await mac.lock();
+  await drive.remove("vault.json"); await drive.remove("records.bin");
+  const phone = device(drive); await phone.start(); await phone.prepare(P2); await phone.finishSetup(); await phone.lock();
+  const k = device(drive, mac.disk); await k.start(); await k.putVaultBack(); assert.equal(await k.start(), "locked"); await k.unlockPassword(P1);
+  assert.equal(k.trouble.code, "older-key"); await k.restoreMissing(); assert.deepEqual(texts(k), ["one"]);
+  assert.equal([...drive.files.keys()].filter((p) => p.startsWith("aside/")).length, 2);
+});
+
+test("an older key file after a reset is noticed and can be undone", async () => {
+  const { drive, mac } = await ready(); await add(mac, "one"); await mac.prepareReset(P1, P2); await mac.commitReset(); await mac.lock();
+  vaultVersion(drive, 0);
+  const k = device(drive, mac.disk); assert.equal(await k.start(), "vault-older"); await k.putVaultBack();
+  assert.equal(await k.start(), "locked"); await k.unlockPassword(P2); assert.deepEqual(texts(k), ["one"]);
+});
+
+test("an older key file after a password change is noticed, before and after unlocking", async () => {
+  const { drive, mac } = await ready(); await mac.changePassword(P1, P2); vaultVersion(drive, 0);
+  await assert.rejects(mac.changePassword(P2, P3), code("vault-older"));
+  await mac.lock(); assert.equal(await device(drive, mac.disk).start(), "vault-older");
+});
+
+test("a phone that missed the reset can't lock the Mac out by putting its key file back", async () => {
+  const { drive, mac } = await ready(), phone = device(drive); await phone.start(); await phone.unlockPassword(P1); await phone.lock();
+  await add(mac, "one"); await mac.prepareReset(P1, P2); await mac.commitReset(); await mac.lock();
+  await drive.remove("vault.json"); assert.equal(await phone.start(), "vault-missing"); await phone.putVaultBack();
+  assert.equal(await mac.start(), "vault-older"); await mac.putVaultBack(); await mac.start(); await mac.unlockPassword(P2); assert.deepEqual(texts(mac), ["one"]);
+});
+
+test("records from before a reset: this device's copy is offered, not another password", async () => {
+  const { drive, mac } = await ready(); await add(mac, "one"); await mac.prepareReset(P1, P2); await mac.commitReset(); await add(mac, "two");
+  drive.restore("records.bin", 1); await assert.rejects(mac.sync(), code("older-key")); assert.equal(mac.canRestoreHere, true);
+  await mac.restoreMissing(); assert.deepEqual(texts(mac), ["one", "two"]);
+});
+
+test("locking during a reset stays locked, and the reset still finishes", async () => {
+  const { drive, mac } = await ready(); await add(mac, "one"); await mac.prepareReset(P1, P2);
+  let go; drive.hold = new Promise((r) => { go = r; }); const going = mac.commitReset(); await new Promise((r) => setTimeout(r, 20)); await mac.lock(); drive.hold = null; go();
+  await assert.rejects(going); await new Promise((r) => setTimeout(r, 50)); assert.equal(mac.unlocked, false);
+  const took = vaultIn(drive).previous.length > 0; await mac.start(); await mac.unlockPassword(took ? P2 : P1); assert.deepEqual(texts(mac), ["one"]);
+});
+
+test("setup that loses its connection at the last step can be finished", async () => {
+  const drive = new FakeDrive(), k = device(drive); await k.start(); await k.prepare(P1);
+  drive.fault = (op, p) => (op === "read" && p === "records.bin" && drive.files.has("vault.json") ? "before" : null);
+  await assert.rejects(k.finishSetup(), code("offline")); drive.fault = () => null; await k.finishSetup(); assert.equal(k.unlocked, true);
+});
+
+test("adding or removing Face ID needs the password, except straight after setting up", async () => {
+  const { drive, mac } = await ready(); await mac.addPasskey("Mac");
+  await assert.rejects(mac.removePasskey(PHONE.credentialId), code("auth")); await assert.rejects(mac.removePasskey(PHONE.credentialId, P2), code("auth"));
+  await mac.lock(); await mac.start(); await mac.unlockPasskey(); await assert.rejects(mac.addPasskey("Again"), code("auth")); await mac.addPasskey("Again", P1);
+  assert.equal(vaultIn(drive).passkeys.length, 1);
+});
+
+test("drafts still work after removing this device's data", async () => {
+  const { mac } = await ready(); await mac.forgetDevice(); await mac.start(); await mac.unlockPassword(P1);
+  mac.draft = () => ({ text: "x" }); await mac.lock(); await mac.start(); await mac.unlockPassword(P1); assert.deepEqual(await mac.loadDraft(), { text: "x" });
+});
+
+test("removing this device's data doesn't leave a draft behind", async () => {
+  const { mac } = await ready(); mac.draft = () => ({ text: "x" }); await mac.forgetDevice(); assert.equal(mac.disk.values().length, 0);
+});
+
+test("a draft from before a reset on this device is still there afterwards", async () => {
+  const { mac } = await ready(); mac.draft = () => ({ text: "x" }); await mac.saveDraft(); mac.draft = () => null;
+  await mac.prepareReset(P1, P2); await mac.commitReset(); await mac.lock(); await mac.start(); await mac.unlockPassword(P2); assert.deepEqual(await mac.loadDraft(), { text: "x" });
 });

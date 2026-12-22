@@ -132,3 +132,9 @@ test("a wiped key is refused", async () => {
   await assert.rejects(seal(blank, "files", "a", text), VaultError);
   await assert.rejects(keyId(blank), VaultError);
 });
+
+test("a key wiped while it is being wrapped is still wrapped correctly", async () => {
+  const k = master.slice(), wrapper = new Uint8Array(32).fill(9), going = wrapMaster(k, wrapper, "password");
+  k.fill(0);
+  assert.deepEqual(await unwrapMaster(await going, wrapper, "password"), master);
+});

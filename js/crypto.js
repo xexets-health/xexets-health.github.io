@@ -72,6 +72,7 @@ async function decrypt(key, header, name, blob) {
 
 export async function wrapMaster(master, wrappingKey, label) {
   checkKey(master); checkKey(wrappingKey); checkName(label);
+  master = master.slice();   // locking may wipe the caller's copy before this finishes
   return encrypt(wrappingKey, WRAP, `|${label}`, master);
 }
 

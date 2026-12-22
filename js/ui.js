@@ -49,8 +49,12 @@ export function action(label, work, cls = "") {
   return el("div", { class: "action" }, b, error);
 }
 
+/** Set by the app: may this screen be shown now? Stops work that ends after locking from bringing records back. */
+export const guard = { allows: () => true };
+
 /** screen: { title, tabs: [{ label, current, go }], body, locked }. Replaces everything on the page. */
 export function show({ title, tabs, body, locked = false }) {
+  if (!guard.allows(locked)) return;
   const main = document.getElementById("app");
   document.documentElement.classList.toggle("locked", locked);
   const heading = el("h1", { tabindex: "-1" }, title);

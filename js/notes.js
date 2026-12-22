@@ -6,6 +6,7 @@ export const listNotes = (r) => Object.values(r.items).filter((i) => !i.deleted 
 /** note.changed is when the note was last changed as far as the editor knows. If it has changed since, keep both. */
 export function saveNote(r, { id, changed, text }) {
   const now = id && r.items[id];
+  if (now && !now.deleted && now.text === text) return now;   // saved already
   if (now && !now.deleted && now.changed !== changed) return putItem(r, { type: "note", text, conflictOf: id });
   return putItem(r, { ...(now && !now.deleted ? now : { type: "note", id }), text });
 }
