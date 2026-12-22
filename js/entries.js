@@ -1,0 +1,155 @@
+// The kinds of record, what makes one valid, and every change to them. Values are kept exactly as typed; readings are worked out when shown.
+import { putItem, deleteItem } from "./records.js";
+import { readValue, readRange, flagOf, readDate, showDate } from "./values.js";
+import { plainName, matchTest, testById, readUnit, convert } from "./catalogue.js";
+
+export const KINDS = { lab: "Blood test", measure: "Measurement", scan: "Scan report", visit: "Visit", letter: "Letter", note: "Note", vaccination: "Vaccination" };
+export const HEALTH = { allergy: "Allergy", medication: "Medication", condition: "Condition" };
+const FIELDS = ["kind", "date", "dateIs", "title", "labels", "place", "person", "text", "files"], RESULT = ["entry", "order", "test", "name", "raw", "decimal", "unit", "range", "note", "origin"];
+const HEALTH_FIELDS = { allergy: ["name", "reaction", "text"], medication: ["name", "dose", "how", "since", "until", "text"], condition: ["name", "since", "until", "text"] };
+const LABEL_MAX = 40, TITLE_MAX = 60, FAR = 5;
+
+export const items = (r, type) => Object.values(r.items).filter((i) => !i.deleted && i.type === type);
+const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const tidy = (s) => String(s ?? "").trim().replace(/[^\S\n]+/g, " ");
+
+// ------------------------------------------------------------------ reading
+const localDay = (iso) => { const d = new Date(iso), two = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+/** Notes from before there were other kinds count as entries, dated when they were written. */
+const asEntry = (i) => (i.type === "note" ? { labels: [], files: [], title: "", place: "", person: "", kind: "note", date: localDay(i.created), ...i, type: "entry" } : i);
+export const entries = (r) => [...items(r, "entry"), ...items(r, "note")].map(asEntry);
+export const entryById = (r, id) => { const i = r.items[id]; return i && !i.deleted && (i.type === "entry" || i.type === "note") ? asEntry(i) : null; };
+export const resultsOf = (r, id) => items(r, "result").filter((x) => x.entry === id).sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
+/** Results whose report is gone, for example deleted on one device while they were added on another. */
+export const lostResults = (r) => items(r, "result").filter((x) => !entryById(r, x.entry));
+
+export function titleOf(e) {
+  if (e.title) return e.title;
+  if (e.kind === "note" || !KINDS[e.kind]) { const line = (e.text || "").trim().split("\n")[0]; return !line ? KINDS.note : line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX).trimEnd()}…` : line; }
+  const who = e.kind === "visit" ? e.person || e.place : e.place || e.person;
+  return who ? `${KINDS[e.kind]}, ${who}` : KINDS[e.kind];
+}
+
+/** What the user has added to the built-in list: { tests, names: { plainName: testId }, pins }. */
+export function extras(r) {
+  const names = {}, pins = new Set();
+  for (const s of items(r, "setting")) if (s.id.startsWith("name:")) names[s.id.slice(5)] = s.value; else if (s.id.startsWith("pin:") && s.value) pins.add(s.id.slice(4));
+  return { tests: items(r, "test"), names, pins };
+}
+
+// ------------------------------------------------------------------ settings and tags
+const set = (r, id, value, when) => { if (r.items[id]?.value !== value) putItem(r, { ...(r.items[id]?.deleted ? {} : r.items[id]), type: "setting", id, value }, when); };
+export const remember = (r, name, testId, when) => set(r, `name:${plainName(name)}`, testId, when);
+export const pin = (r, testId, on, when) => set(r, `pin:${testId}`, !!on, when);
+
+const labelKey = (s) => tidy(s).toLocaleLowerCase();
+/** Every tag in use, most used first: [{ label, count }]. */
+export function labels(r) {
+  const all = new Map();
+  for (const e of [...entries(r)].sort((a, b) => (a.created < b.created ? -1 : 1))) for (const l of e.labels) { const k = labelKey(l), x = all.get(k) || { label: l, count: 0 }; x.count++; all.set(k, x); }
+  return [...all.values()].sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+}
+/** One spelling per tag: the one already in use, otherwise the first one typed. */
+export function cleanLabels(list, known = []) {
+  const spelling = new Map(known.map((l) => [labelKey(l), l])), out = new Map();
+  for (const l of list) {
+    const t = tidy(l).replace(/\n/g, " "), k = labelKey(t);
+    if (!t) continue;
+    if (t.length > LABEL_MAX) throw new Error(`A tag can have up to ${LABEL_MAX} characters.`);
+    if (!out.has(k)) out.set(k, spelling.get(k) || t);
+  }
+  return [...out.values()];
+}
+function relabel(r, from, change) {
+  for (const e of entries(r)) if (e.labels.some((l) => labelKey(l) === labelKey(from))) putItem(r, { ...r.items[e.id], labels: cleanLabels(e.labels.flatMap((l) => (labelKey(l) === labelKey(from) ? change : [l]))) });
+}
+/** Renaming to a tag that exists joins the two. */
+export function renameLabel(r, from, to) {
+  const [name] = cleanLabels([to], labels(r).map((x) => x.label).filter((l) => labelKey(l) !== labelKey(from)));
+  if (!name) throw new Error("Give the tag a name.");
+  relabel(r, from, [name]);
+}
+export const removeLabel = (r, label) => relabel(r, label, []);
+
+// ------------------------------------------------------------------ saving
+/**
+ * seen: when each item was last changed, as far as the form knows. If one has changed since, both versions are kept.
+ * An item that is the same as before is left alone, so saving twice does nothing.
+ */
+function put(r, item, fields, seen) {
+  const was = r.items[item.id], now = was && !was.deleted ? asEntry(was) : null, next = pick(item, fields);
+  if (now && was.type === item.type && same(pick(now, fields), next)) return was;
+  if (now && now.changed !== seen[item.id]) return putItem(r, { type: item.type, ...next, conflictOf: item.id });
+  return putItem(r, { ...(now ? { created: now.created, ...pick(now, ["conflictOf"]) } : {}), type: item.type, id: item.id, ...next });
+}
+function removeAll(r, list, seen) {
+  if (list.some((i) => i.changed !== seen[i.id])) throw new Error("This was changed on another device. Look at it again before deleting it.");
+  for (const i of list) deleteItem(r, i.id);
+}
+
+const optionalDate = (text, now) => (tidy(text) ? readDate(text, now) : "");
+const blank = (x) => ![x.name, x.raw, x.unit, x.range, x.note].some((v) => tidy(v));
+
+/** Checks one typed row and finds its test. Throws a sentence for the user. */
+function readRow(x, extra) {
+  const name = tidy(x.name), raw = tidy(x.raw);
+  if (!name) throw new Error(`Add the name of the test for “${raw || tidy(x.unit) || tidy(x.range)}”.`);
+  if (!raw) throw new Error(`${name} needs a value. Clear the row if you don't want it.`);
+  const v = readValue(raw, x);
+  if (v.kind === "ask") throw new Error(`${name}: is “${raw}” ${v.options.join(" or ")}?`);
+  const found = matchTest(name, x.unit, extra).test, id = x.own ? null : x.test && testById(x.test, extra) ? x.test : found?.id;
+  if (!id && !x.own) throw new Error(`${name}: choose which test this is.`);
+  return { ...pick(x, ["id", "decimal"]), name, raw, unit: tidy(x.unit), range: tidy(x.range), note: tidy(x.note), origin: x.origin || "typed", test: id, own: !id, learn: !!id && found?.id !== id };
+}
+
+/** draft: the form's fields, with results as rows. Nothing is changed unless everything is valid. */
+export function saveEntry(r, draft, seen = {}, { now = new Date() } = {}) {
+  if (!KINDS[draft.kind]) throw new Error("Choose what kind of record this is.");
+  const date = readDate(draft.date, now), extra = extras(r), rows = ("results" in draft ? draft.results : []).filter((x) => !blank(x)).map((x) => readRow(x, extra));
+  const entry = { type: "entry", id: draft.id, kind: draft.kind, date, dateIs: draft.dateIs || "", labels: cleanLabels(draft.labels || [], labels(r).map((l) => l.label)), place: tidy(draft.place), person: tidy(draft.person), text: String(draft.text ?? "").trim(), files: draft.files || [] };
+  entry.title = tidy(draft.title).replace(/\n/g, " ") || titleOf(entry);
+  const kept = new Set(rows.map((x) => x.id)), gone = resultsOf(r, draft.id).filter((x) => x.id in seen && !kept.has(x.id) && x.changed === seen[x.id]);
+  put(r, entry, FIELDS, seen);
+  for (const x of gone) deleteItem(r, x.id);
+  rows.forEach((x, order) => {
+    if (x.own) { x.test = `test:${plainName(x.name)}`; if (!testById(x.test, extras(r))) putItem(r, { type: "test", id: x.test, name: x.name, group: "Other" }); }
+    if (x.learn) remember(r, x.name, x.test);
+    put(r, { ...x, type: "result", entry: draft.id, order }, RESULT, seen);
+  });
+}
+
+/** An entry as the form needs it, with what it was based on. */
+export function editable(r, id) {
+  const e = entryById(r, id), results = resultsOf(r, id);
+  return { id, ...structuredClone(pick(e, FIELDS)), title: titleOf(e), date: showDate(e.date), results: results.map((x) => pick(x, ["id", ...RESULT])), seen: Object.fromEntries([e, ...results].map((i) => [i.id, i.changed])) };
+}
+export const deleteEntry = (r, id, seen) => removeAll(r, [r.items[id], ...resultsOf(r, id)].filter((i) => i && !i.deleted), seen);
+
+export function saveHealth(r, draft, seen = {}, { now = new Date() } = {}) {
+  const fields = HEALTH_FIELDS[draft.type], item = { type: draft.type, id: draft.id };
+  for (const f of fields) item[f] = f === "since" || f === "until" ? optionalDate(draft[f], now) : f === "text" ? String(draft.text ?? "").trim() : tidy(draft[f]);
+  if (!item.name) throw new Error(`Give the ${HEALTH[draft.type].toLowerCase()} a name.`);
+  if (item.since && item.until) { const n = Math.min(item.since.length, item.until.length); if (item.until.slice(0, n) < item.since.slice(0, n)) throw new Error("The end date is before the start date."); }
+  put(r, item, fields, seen);
+}
+export const editableHealth = (r, id) => { const i = r.items[id]; return { ...pick(i, ["id", "type", ...HEALTH_FIELDS[i.type]]), since: i.since ? showDate(i.since) : "", until: i.until ? showDate(i.until) : "", seen: { [id]: i.changed } }; };
+export const deleteHealth = (r, id, seen) => removeAll(r, [r.items[id]].filter((i) => i && !i.deleted), seen);
+
+// ------------------------------------------------------------------ worth a second look
+/** result: a row with its date and entry. -> [{ code, text, info }]; info needs no confirming. */
+export function checkResult(r, result) {
+  const out = [], add = (code, text, info = false) => out.push({ code, text, info }), extra = extras(r), t = testById(result.test, extra), unit = readUnit(result.unit), value = readValue(result.raw, result), range = readRange(result.range, result);
+  if (t?.units && unit && !(unit in t.units)) add("unit", `The app doesn't know “${tidy(result.unit)}” for ${t.name}. It will be kept, but shown apart from other units.`);
+  if (t?.units && !unit && value.kind === "number" && !("" in t.units)) add("no-unit", "There's no unit, so this can't be compared with other results.");
+  if (tidy(result.range) && !range) add("no-range", "The app can't read this range, so it won't flag the value itself.", true);
+  if (value.kind !== "number") return out;
+  if (range && ((range.high > 0 && value.number > FAR * range.high) || (range.low > 0 && value.number < range.low / FAR))) add("range", "This is very far from the lab's range. Check the decimal comma.");
+  if (flagOf({ value, range }).disagrees) add("mark", "The lab's mark and its range don't agree. The mark will be shown.");
+  const others = items(r, "result").filter((x) => x.test === result.test && x.entry !== result.entry && !x.conflictOf).map((x) => ({ date: entryById(r, x.entry)?.date || "", v: readValue(x.raw, x), unit: x.unit })).filter((x) => x.v.kind === "number");
+  const near = others.map((x) => ({ ...x, n: convert(result.test, x.v.number, x.unit, unit) })).filter((x) => x.n !== null);
+  if (near.some((x) => x.date === result.date && Math.abs(x.n - value.number) <= Math.abs(value.number) * 1e-6)) add("again", "The same value is already recorded for this date.");
+  const last = near.filter((x) => x.date <= result.date).sort((a, b) => (a.date < b.date ? 1 : -1))[0];
+  if (last && last.n > 0 && value.number > 0 && Math.max(last.n / value.number, value.number / last.n) > FAR) add("last", `This is more than ${FAR} times different from the last one, on ${showDate(last.date)}.`);
+  return out;
+}

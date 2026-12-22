@@ -4,6 +4,7 @@ import { readVault, writeVault, finishReset } from "./vault.js";
 import { ConflictError, DriveError } from "./onedrive.js";
 
 const FORMAT = 1, TAGS = 200, KEEP = 12, WEEK = 7 * 86400000;
+const LATEST = new Set(["setting", "test"]);
 const EMPTY_SIZE = 150;   // records.bin with nothing in it is smaller than this
 const FILE = "records.bin", VAULT = "vault.json", FOLDERS = ["files", "suggestions", "backups"];
 
@@ -51,6 +52,7 @@ export function mergeRecords(base, mine, theirs) {
     else if (same(b, t)) keep = m;
     else if (!m || m.deleted) keep = t || m;         // an edit beats a deletion
     else if (!t || t.deleted) keep = m;
+    else if (LATEST.has(m.type) && m.type === t.type) keep = m.changed > t.changed ? m : t;   // nothing the user wrote: no second version
     else {
       keep = t;
       const copy = contentId(stable(m));
