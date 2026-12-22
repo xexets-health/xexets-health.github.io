@@ -224,7 +224,7 @@ function troubleScreen() {
       fix("Keep the newer records", () => keeper.resolveRollback("keep-newer")), el("p", { class: "hint" }, "Anything added only to the older copy is kept too."),
       fix("Use the older copy", () => keeper.resolveRollback("accept-older"), "second"), el("p", { class: "hint" }, "The newer records are saved as a backup first."));
   } else if (t.code === "newer-format") {
-    title = "This app needs updating"; body.push(p("Your records were saved by a newer version of the app. Reload to update it."), action("Reload", () => location.reload(), "main"));
+    title = "This app needs updating"; body.push(p("Your records were saved by a newer version of the app. Reload to update it."), action("Reload", async () => { await (await navigator.serviceWorker?.getRegistration())?.update().catch(() => {}); setTimeout(() => location.reload(), 3000); }, "main"));
   } else if (t.code === "key") {
     title = "The password was reset"; body.push(p("Your records now use a new password, set on another device. Lock the app, then open it with that password."), action("Lock", () => keeper.lock(), "main"));
   } else {
@@ -336,6 +336,7 @@ async function run() {
     ({ keeper, signin, local } = await (await import("../tests/demo.mjs")).demo(events, new URLSearchParams(location.search).get("demo")));
     canTouch = true;
   } else {
+    navigator.serviceWorker?.register("sw.js").catch(() => {});   // without it, the app only needs a connection to open
     local = await openLocal();
     signin = createSignIn({ clientId: CONFIG.clientId, redirectUri: new URL("./", location.href).href.split(/[?#]/)[0] });
     keeper = new Keeper({ drive: new OneDrive({ getToken: signin.getToken }), local, ...events });

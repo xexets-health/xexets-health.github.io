@@ -25,10 +25,10 @@ test("the page has no inline code or styles, and everything it loads exists", ()
   for (const [, p] of html.matchAll(/(?:src|href)="([^"]+)"/g)) { assert.doesNotMatch(p, /^(https?:)?\/\//); assert.ok(existsSync(new URL(p, root)), p); }
 });
 
-test("nothing is written to the console", () => { for (const f of scripts) if (f !== "check.js") assert.doesNotMatch(read(`js/${f}`), /console\./, f); });
+test("nothing is written to the console", () => { for (const f of scripts) assert.doesNotMatch(read(`js/${f}`), /console\./, f); });
 
 test("every import names something that exists", async () => {
-  for (const f of scripts) if (f !== "check.js") for (const [, names, from] of read(`js/${f}`).matchAll(/import \{([^}]+)\} from "([^"]+)"/g)) {
+  for (const f of scripts) for (const [, names, from] of read(`js/${f}`).matchAll(/import \{([^}]+)\} from "([^"]+)"/g)) {
     const m = await import(new URL(from, new URL(`js/${f}`, root)));
     for (const n of names.split(",").map((x) => x.trim()).filter(Boolean)) assert.ok(n in m, `${f}: ${n} from ${from}`);
   }

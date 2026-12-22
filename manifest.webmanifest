@@ -1,7 +1,7 @@
 {
   "name": "Health Records",
   "short_name": "Records",
-  "start_url": "./check.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#ffffff",

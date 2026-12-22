@@ -1,5 +1,0 @@
-body { font: 17px/1.5 -apple-system, system-ui, sans-serif; max-width: 40rem; margin: 0 auto; padding: 1.25rem; color: #1c1c1e; background: #fff; }
-button { font: inherit; min-height: 44px; padding: 0 1rem; margin: 0 .5rem .5rem 0; border: 1px solid #0a5c50; border-radius: 10px; background: #0a5c50; color: #fff; }
-button:disabled { opacity: .5; }
-section { border-top: 1px solid #d1d1d6; margin-top: 1.5rem; }
-li.ok::marker { content: "✓ "; } li.bad::marker { content: "✗ "; }
