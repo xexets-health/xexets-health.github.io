@@ -1,0 +1,39 @@
+// Hands the app's own files to its window, and takes documents from it. Nothing else on this Mac can be asked for.
+import WebKit
+
+@MainActor final class Files: NSObject, WKURLSchemeHandler {
+    static let scheme = "healthrecords"
+    private static let types = ["html": "text/html", "js": "text/javascript", "mjs": "text/javascript", "css": "text/css", "png": "image/png", "wasm": "application/wasm", "webmanifest": "application/json", "gz": "application/octet-stream"]
+    private let known: [String: URL]
+    var onDocument: (Data, String, String, Int) -> Bool = { _, _, _, _ in false }
+
+    /// roots: folders whose files may be served. The list is made once, so no address can lead anywhere else.
+    init(_ roots: [URL]) {
+        var all: [String: URL] = [:]
+        for root in roots.map({ $0.resolvingSymlinksInPath() }) {
+            guard let walk = FileManager.default.enumerator(atPath: root.path) else { continue }
+            while let path = walk.nextObject() as? String {
+                let f = root.appending(path: path)
+                if f.lastPathComponent.hasPrefix(".") { walk.skipDescendants(); continue }
+                if Self.types[f.pathExtension] != nil, all["/" + path] == nil { all["/" + path] = f }
+            }
+        }
+        all["/"] = all["/index.html"]; known = all
+    }
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+        let q = task.request, path = q.url?.path ?? ""
+        func answer(_ status: Int, _ type: String, _ d: Data) {
+            task.didReceive(HTTPURLResponse(url: q.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"])!)
+            task.didReceive(d); task.didFinish()
+        }
+        if path == "/mac/document", q.httpMethod == "POST" {
+            let head = { (n: String) in q.value(forHTTPHeaderField: n) ?? "" }
+            let ok = onDocument(q.httpBody ?? Data(), head("X-Name").removingPercentEncoding ?? "", head("X-Kind"), Int(head("X-Turn")) ?? -1)
+            return answer(ok ? 200 : 422, "text/plain", Data())
+        }
+        guard q.httpMethod == "GET", let f = known[path], let d = try? Data(contentsOf: f) else { return answer(404, "text/plain", Data()) }
+        answer(200, Self.types[f.pathExtension]!, d)
+    }
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+}

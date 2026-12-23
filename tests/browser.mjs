@@ -14,14 +14,15 @@ const find = () => {
 export const bin = process.env.CHROMIUM || find(), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let browser, server, profile, port, opening = Promise.resolve();
 
-/** Opens the demo in a page of its own and signs in. js() runs code there, with a few helpers. */
-export async function page(t, path = "/?demo=records") {
+/** Opens the demo in a page of its own and signs in. before: code that runs ahead of the page's own. js() runs code there, with a few helpers. */
+export async function page(t, path = "/?demo=records", before = "") {
   // One at a time: with dozens at the same instant, the browser refuses some.
-  const target = await (opening = opening.then(async () => await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(`http://localhost:${server.address().port}${path}`)}`, { method: "PUT" })).json()));
+  const target = await (opening = opening.then(async () => await (await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(before ? "about:blank" : `http://localhost:${server.address().port}${path}`)}`, { method: "PUT" })).json()));
   const ws = new WebSocket(target.webSocketDebuggerUrl), waiting = new Map(); let id = 0;
   await new Promise((r) => { ws.onopen = r; }); ws.onmessage = (m) => { const d = JSON.parse(m.data); waiting.get(d.id)?.(d); };
   const cmd = (method, params) => new Promise((r) => { waiting.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
   const js = async (code) => { const { result: r } = await cmd("Runtime.evaluate", { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result.value; };
+  if (before) { await cmd("Page.enable"); await cmd("Page.addScriptToEvaluateOnNewDocument", { source: before }); await cmd("Page.navigate", { url: `http://localhost:${server.address().port}${path}` }); }
   Object.assign(js, {
     cmd,
     size: (width, height = 800) => cmd("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }),

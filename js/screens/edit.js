@@ -107,8 +107,17 @@ function filesField(d, start) {
       state.draw();
     }
   }
+  latest = { d, send };
   state.draw(); if (start && unread().length) queueMicrotask(read);
   return { sending, pick, busy: () => !!state.reading, node: state.node = el("fieldset", {}, el("legend", {}, "Files"), list, reader, problems, input, !isComputer() && camera, !isComputer() && el("button", { type: "button", class: "second", onclick: () => pick("camera") }, "Take a picture"), el("button", { type: "button", class: "second", onclick: () => pick("files") }, "Attach PDFs or photos"), el("p", { class: "hint" }, "Up to 100 MB each. They are encrypted before they leave this device.")) };
+}
+
+/** The files box on screen, for files dropped on the window. */
+let latest = null;
+export function dropFiles(files) {
+  if (!files.length || document.querySelector("#app form [aria-busy]")) return;
+  if (!isOpen()) editEntry(fresh("note", { quick: true }));
+  if (latest && isOpen(latest.d)) latest.send(files);
 }
 
 /** Runs f now, or once the mouse button is up: redrawing under a click would swallow it. */

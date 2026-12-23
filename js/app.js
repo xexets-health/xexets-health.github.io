@@ -8,7 +8,8 @@ import { unb64 } from "./vault.js";
 import { entries, openDraft, isSaved } from "./entries.js";
 import { app, back, tabs, tools, goTo, refresh, reset } from "./screens/frame.js";
 import { unfinished, isOpen, forget } from "./screens/draft.js";
-import { editEntry, editHealth } from "./screens/edit.js";
+import { editEntry, editHealth, dropFiles } from "./screens/edit.js";
+import { mac } from "./mac.js";
 import { tagsPage } from "./screens/tags.js";
 import { exportScreen } from "./screens/export.js";
 import "./screens/overview.js";
@@ -51,7 +52,7 @@ function recoveryCode({ text, done, doneLabel, cancel, setup = false }) {
       el("ol", { class: "code", "aria-label": "Recovery code" }, groups.map((g) => el("li", {}, g))),
       el("p", { class: "print-only" }, `Made on ${new Date().toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" })} for ${location.origin}/`)),
     p("Keep it on paper, away from this device. Don't save it in OneDrive."),
-    el("button", { type: "button", class: "second", onclick: () => print() }, "Print"),
+    el("button", { type: "button", class: "second", onclick: () => (mac ? mac.print() : print()) }, "Print"),
     el("button", { type: "button", class: "main", onclick: check }, "I have it on paper"),
     cancel && back("Cancel", cancel)] });
   const check = () => {
@@ -93,7 +94,7 @@ function offerTouch() {
   const next = () => home();
   show({ title: canTouch ? `Open with ${TOUCH}?` : "Your vault is ready", body: [
     canTouch && p(`You can use ${TOUCH} on this ${device} instead of typing your password. The password always works too.`),
-    p("Browser extensions that can read every site could also read your records while they're open. In your browser's extension settings, block them on ", el("b", {}, location.host), "."),
+    !mac && p("Browser extensions that can read every site could also read your records while they're open. In your browser's extension settings, block them on ", el("b", {}, location.host), "."),
     canTouch && touchButton(next, "main"),
     el("button", { type: "button", class: canTouch ? "plain" : "main", onclick: next }, canTouch ? "Not now" : "Open my records")] });
 }
@@ -231,7 +232,7 @@ function troubleScreen() {
   } else if (t.code.startsWith("vault-")) {
     title = "The key file in OneDrive has changed"; body.push(p(`${t.message} Lock the app to see what you can do. Nothing has been changed.`), action("Lock", () => keeper.lock(), "main"));
   } else if (t.code === "newer-format") {
-    title = "This app needs updating"; body.push(p("Your records were saved by a newer version of the app. Reload to update it."), action("Reload", async () => { await (await navigator.serviceWorker?.getRegistration())?.update().catch(() => {}); setTimeout(() => location.reload(), 3000); }, "main"));
+    title = "This app needs updating"; body.push(mac ? p("Your records were saved by a newer version of the app. This Mac app has to be built again before it can open them. Nothing has been changed.") : p("Your records were saved by a newer version of the app. Reload to update it."), !mac && action("Reload", async () => { await (await navigator.serviceWorker?.getRegistration())?.update().catch(() => {}); setTimeout(() => location.reload(), 3000); }, "main"));
   } else if (t.code === "key") {
     title = "The password was reset"; body.push(p("Your records now use a new password, set on another device. Lock the app, then open it with that password."), action("Lock", () => keeper.lock(), "main"));
   } else {
@@ -271,6 +272,7 @@ async function settings() {
       el("button", { type: "button", class: "plain", onclick: () => removeTouch(k) }, "Turn off")))) : p("Every device asks for the password."),
     canTouch && !here && el("button", { type: "button", class: "second", onclick: touchScreen }, `Use ${TOUCH}`),
     el("h2", {}, "This device"),
+    mac && p(`Health Records for Mac, version ${mac.version}.`),
     p(signin.username ? `Signed in to OneDrive as ${signin.username}.` : "Signed in to OneDrive."),
     sure("Remove my data from this device", `This removes the copy kept on this ${device} and signs you out. ${keeper.unsent ? "Changes that haven't reached OneDrive will be lost." : "Your records stay in OneDrive."}${keeper.archived ? " The records locked with an earlier password will be lost." : ""}`,
       async () => {
@@ -360,23 +362,24 @@ async function boot() {
 
 async function run() {
   if (self !== top) return show({ title: "Open this app directly", locked: true, body: p("For your safety, it doesn't run inside another page.") });
-  const cover = (on) => root.classList.toggle("covered", on);
+  const cover = (on) => { root.classList.toggle("covered", on); mac?.cover(on); };
   const events = { session: { onCover: cover }, onLocked: () => {
-    guard.turn++;
+    guard.turn++; mac?.closeDocument();
     forget(); reset(); resetTexts(); say("");
     show({ title: "Locked", locked: true, body: null });   // at once: nothing below may wait with records on the page
     if (!leaving) boot().catch(cantStart);
   } };
+  await mac?.start();
   if (LOCAL && new URLSearchParams(location.search).has("demo")) {
     ({ keeper, signin, local } = await (await import("../tests/demo.mjs")).demo(events, new URLSearchParams(location.search).get("demo")));
     canTouch = true;
   } else {
-    navigator.serviceWorker?.register("sw.js").catch(() => {});   // without it, the app only needs a connection to open
+    if (!mac) navigator.serviceWorker?.register("sw.js").catch(() => {});   // without it, the app only needs a connection to open
     if (!await onlyTab()) return show({ title: "Already open in another tab", locked: true, body: [p("The app runs in one tab at a time, so that two copies can't overwrite each other's changes. Use the other tab, or close it and try again."), action("Try again", run, "main")] });
     local = await openLocal();
-    signin = createSignIn({ clientId: CONFIG.clientId, redirectUri: new URL("./", location.href).href.split(/[?#]/)[0] });
-    keeper = new Keeper({ drive: new OneDrive({ getToken: signin.getToken }), local, ...events });
-    canTouch = !!await globalThis.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable?.().catch(() => false);
+    signin = mac ? mac.signIn : createSignIn({ clientId: CONFIG.clientId, redirectUri: new URL("./", location.href).href.split(/[?#]/)[0] });
+    keeper = new Keeper({ drive: new OneDrive({ getToken: signin.getToken }), local, ...(mac && { passkeys: mac.passkeys }), ...events });
+    canTouch = mac ? mac.canTouch : !!await globalThis.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable?.().catch(() => false);
   }
   guard.allows = (locked) => locked !== keeper.unlocked;   // lock screens only while locked, the rest only while unlocked
   keeper.draft = unfinished;
@@ -397,6 +400,12 @@ async function run() {
   for (const e of ["pointerdown", "keydown"]) addEventListener(e, inUse, { passive: true, capture: true });   // in case "focus" doesn't come
   addEventListener("online", sync);
   for (const e of ["pointerdown", "keydown", "scroll"]) addEventListener(e, () => keeper.session.activity(), { passive: true, capture: true });
+  // Files dropped anywhere on the window. Always taken: the browser would open them in place of the app.
+  const free = () => keeper.unlocked && !keeper.trouble;
+  addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = free() ? "copy" : "none"; } });
+  addEventListener("drop", (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); if (free()) dropFiles([...e.dataTransfer.files]); } });
+  for (const [name, go] of Object.entries({ new: () => goTo("add"), find: () => tools()[0].go(), settings })) mac?.on(name, () => free() && !isOpen() && go());
+  mac?.on("lock", () => keeper.lock());
   await boot();
 }
 const cantStart = (e) => problem("The app couldn't start", `${e.message} Private browsing can cause this, because the app needs to keep an encrypted copy on this device.`, () => location.reload());
