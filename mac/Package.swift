@@ -6,7 +6,9 @@ let package = Package(
     platforms: [.macOS("26.0")],
     targets: [
         .target(name: "VaultCore"),
-        .executableTarget(name: "HealthRecords"),
+        .target(name: "ScanCore"),
+        .executableTarget(name: "HealthRecords", dependencies: ["ScanCore"]),
+        .executableTarget(name: "scan-check", dependencies: ["ScanCore"]),
         .executableTarget(name: "vault-check", dependencies: ["VaultCore"]),
     ]
 )
