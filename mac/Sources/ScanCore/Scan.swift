@@ -113,7 +113,7 @@ public final class Paper: @unchecked Sendable {
     /// Units the recogniser always gets wrong in the same way, and that can't mean anything else.
     static func mend(_ s: String) -> String {
         let t = s.replacingOccurrences(of: "\u{3bc}", with: "\u{b5}")
-        if let m = t.wholeMatch(of: #/([x×]?10)[\^*°]?(\d{1,2}/)[pµuUhHlLyIJ4|][lL][.,]?/#) { return "\(m.1)^\(m.2)µL" }
+        if let m = t.wholeMatch(of: #/([x×]?10)[\^*°~]?(\d{1,2}/)[pµuUhHlLyIJ4|][lL][.,]?/#) { return "\(m.1)^\(m.2)µL" }
         if let m = t.wholeMatch(of: #/([mµ]?)U[IlLF|]L/#) { return m.1 + "UI/L" }
         if let m = t.wholeMatch(of: #/([a-zA-Zµ]{1,5}/[dmµ]?)[lL][.,]?/#) { return m.1 + "L" }   // mg/dl is mg/dL
         return t

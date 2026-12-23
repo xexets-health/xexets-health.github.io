@@ -2,7 +2,8 @@
 import { el, p, guard, count } from "../ui.js";
 import { entries, setText, textStates } from "../entries.js";
 import { toScan } from "../views.js";
-import { StopError, readText, textOf } from "../reading.js";
+import { StopError, readFile, readText, textOf } from "../reading.js";
+import { Scanner } from "../scanning.js";
 import { app, records, refresh } from "./frame.js";
 import { readOne } from "./read.js";
 
@@ -36,10 +37,29 @@ export async function findText() {
       }
       if (got.length && alive()) { await keep(got); refresh(); }
     } while (more && alive());
-  } catch { /* next time */ } finally { looking = false; if (more && app.keeper.unlocked) { more = false; findText(); } }
+  } catch { /* next time */ } finally { looking = false; if (more && app.keeper.unlocked) { more = false; findText(); } else scanner?.check(); }
 }
 
-// ------------------------------------------------------------------ scanning pictures
+// ------------------------------------------------------------------ scanning by itself, in the Mac app
+let scanner = null;
+export function startScanner(mac) {
+  scanner = new Scanner({ keeper: app.keeper, onBusy: mac.scanning, read: (bytes, { kind }, alive) => readFile(bytes, { kind, alive, scanner: mac.scanner }),
+    onChange: () => { if (app.keeper.unlocked) refresh(); for (const n of document.querySelectorAll(".scans")) n.replaceChildren(...line()); } });
+}
+export const scansItself = () => !!scanner;
+const line = () => [...el("div", {}, says()).childNodes];
+function says() {
+  const button = (label, go) => el("button", { type: "button", class: "plain", onclick: go }, label), left = toScan(records()).length;
+  if (!left) return null;
+  if (scanner.paused) return [el("span", {}, "Scanning is paused"), button("Continue", () => scanner.resume())];
+  if (scanner.busy) return [el("span", {}, `Scanning ${scanner.at} of ${scanner.of}`), button("Pause", () => scanner.pause())];
+  if (scanner.offline) return el("span", {}, "Scanning goes on once OneDrive can be reached");
+  return scanner.stuck > 0 && [el("span", {}, `${count(scanner.stuck, "file")} couldn't be scanned this time`), button("Try again", () => scanner.retry())];
+}
+/** One small line, kept up to date where it stands. */
+export const scanLine = () => scanner && el("p", { class: "scans hint" }, says());
+
+// ------------------------------------------------------------------ scanning pictures in a browser, when asked
 let job = null, problems = [];
 const redraw = () => refresh({ force: true });
 async function scan(list) {
@@ -63,6 +83,7 @@ async function scan(list) {
 }
 /** What to do about files that need scanning. list: from toScan() */
 export function scanBox(list) {
+  if (scanner) return list.length > 0 && scanLine();
   const failed = problems.map((t) => el("p", { class: "error", role: "alert" }, t));
   if (job) return [el("p", { role: "status" }, `Scanning ${job.of > 1 ? `${job.at + 1} of ${job.of}` : "on this device"}…`), job.bar = el("progress", { max: 1, value: (job.at + job.done) / job.of, "aria-label": "Scanning" }), el("button", { type: "button", class: "second", onclick: () => { job.stop = true; job = null; redraw(); } }, "Stop scanning"), failed];
   if (!list.length) return failed;

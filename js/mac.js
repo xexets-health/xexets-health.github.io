@@ -2,6 +2,7 @@
 import { DriveError } from "./onedrive.js";
 import { PasskeyError } from "./passkey.js";
 import { b64, unb64 } from "./vault.js";
+import { ReadError } from "./reading.js";
 
 /** call: sends one message to the Swift side and resolves with its answer. It refuses with a short code as the message. */
 export function connect(call, { fetch = (...a) => globalThis.fetch(...a), reload = () => location.reload() } = {}) {
@@ -46,6 +47,19 @@ export function connect(call, { fetch = (...a) => globalThis.fetch(...a), reload
     /** Quick Look is open, so the page isn't in front, but the app is still in use. */
     get looking() { return looking; },
     closeDocument() { looking = false; call({ do: "close", turn: ++turn }).catch(() => {}); },
+    /** Apple's text recognition. open() uses up the bytes; pages count from 1 and come in the format of reading.js. */
+    scanner: {
+      async open(bytes, kind) {
+        let r;
+        try { r = await fetch("/mac/scan", { method: "POST", headers: { "X-Kind": kind }, body: bytes }); } catch { r = null; } finally { bytes.fill(0); }
+        if (!r?.ok) throw new ReadError("This document can't be opened. It may be damaged.", r?.status !== 422);
+        const { id, count } = await r.json();
+        return { count, close: () => call({ do: "scanClose", id }).catch(() => {}),
+          page: async (n) => { try { return JSON.parse(await call({ do: "scanPage", id, n })); } catch { throw new ReadError("This page couldn't be scanned this time.", true); } } };
+      },
+    },
+    /** Keeps the Mac from slowing the app down while it is behind other windows. */
+    scanning: (on) => { call({ do: "scanning", on }).catch(() => {}); },
     print: () => call({ do: "print" }).catch(() => {}),
     on: (name, f) => handlers.set(name, f),
     /** Called by the Swift side for menus, sleep and quitting. */

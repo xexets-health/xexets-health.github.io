@@ -1,9 +1,9 @@
 // Turns a PDF or a photo into words with their places. Nothing here decides what the words mean.
-// Reading: { v: 1, reader: "pdf" | "tesseract", sure, pages: [{ w, h, turn, lines: [[{ t, x, y, w, h, c }]] }] }
+// Reading: { v: 1, reader: "pdf" | "tesseract" | "vision", sure, pages: [{ w, h, turn, lines: [[{ t, x, y, w, h, c }]] }] }
 // Places are fractions of the page, from its top left, after turning. sure: real text only, so every character is what the document says.
 import { openPages } from "./pages.js";
 
-const LONG = 3300, MAX_PAGES = 30, FEW_WORDS = 20;
+const LONG = 3300, MAX_PAGES = 30, SCANNER_PAGES = 400, FEW_WORDS = 20;
 /** passing: nothing is wrong with the document; trying again may work. */
 export class ReadError extends Error { constructor(text, passing = false) { super(text); this.name = "ReadError"; this.passing = passing; } }
 /** Nobody is waiting for the result any more. */
@@ -88,8 +88,31 @@ function reader(alive) {
 }
 const sureOf = (words) => words.reduce((n, x) => n + (x.t.length > 1 && x.c > 60 ? x.t.length : 0), 0);
 
+/** With the Mac's scanner: { open(bytes, kind) -> { count, page(n), close } }. A PDF's own words are kept, and only its pictures are scanned. */
+async function scanFile(bytes, { kind, scanner, onProgress, alive }) {
+  const need = () => { if (!alive()) throw new StopError(); }, pages = []; let todo = [1], book = null, paper = null;
+  try {
+    if (kind === "pdf") {
+      try { book = await openPages(bytes.slice(), kind); } catch (e) { throw new ReadError(e.message, !e.bad); }
+      if (book.count > SCANNER_PAGES) throw new ReadError(`This document has ${book.count} pages. The scanner takes up to ${SCANNER_PAGES}.`);
+      todo = [];
+      for (let n = 1; n <= book.count; n++) { need(); const page = await book.page(n); if (!(pages[n - 1] = await realText(book.lib, page))) todo.push(n); page.cleanup(); }
+      await book.close(); book = null;
+    }
+    need();
+    if (todo.length) paper = await scanner.open(bytes, kind);
+    for (const [i, n] of todo.entries()) { need(); pages[n - 1] = await paper.page(n); onProgress((i + 1) / todo.length); }
+    need();
+    return { v: 1, reader: todo.length ? "vision" : "pdf", sure: !todo.length, pages };
+  } catch (e) {
+    if (e instanceof ReadError || e instanceof StopError) throw e;
+    throw alive() ? new ReadError("This document couldn't be read this time.", true) : new StopError();
+  } finally { bytes.fill(0); await book?.close(); await paper?.close(); }
+}
+
 /** scan: false reads only real text, and leaves out pages that are pictures. onProgress gets 0 to 1. alive() turns false when the reading is no longer wanted. */
-export async function readFile(bytes, { kind, scan = true, onProgress = () => {}, alive = () => true }) {
+export async function readFile(bytes, { kind, scan = true, scanner = null, onProgress = () => {}, alive = () => true }) {
+  if (scanner && scan) return scanFile(bytes, { kind, scanner, onProgress, alive });
   let book, ocr = null, best = 0;
   const progress = (x) => { if (x > best) { best = Math.min(1, x); onProgress(best); } }, need = () => { if (!alive()) throw new StopError(); };
   try { book = await openPages(bytes, kind); } catch (e) { throw new ReadError(e.message, !e.bad); }

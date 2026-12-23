@@ -46,7 +46,8 @@ export function extras(r) {
 
 // ------------------------------------------------------------------ the text inside documents, for searching
 /** state: none for a PDF's own text, "scanned" when it was read from a picture, "scan" when (part of) it still has to be, "failed" when the file can't be opened. */
-export const setText = (r, file, entry, text, state = "") => putItem(r, { type: "text", id: `text:${file}`, entry, ...(state && { state }), text: String(text).normalize("NFKC").replaceAll("\u00ad", "").slice(0, TEXT_MAX) });
+/** readings: where the lines and their places are kept, as [{ file, id, size }]. */
+export const setText = (r, file, entry, text, state = "", readings = null) => putItem(r, { type: "text", id: `text:${file}`, entry, ...(state && { state }), ...(readings && { readings }), text: String(text).normalize("NFKC").replaceAll("\u00ad", "").slice(0, TEXT_MAX) });
 /** file ID -> "text" | "scanned" | "scan" | "failed" */
 export const textStates = (r) => new Map(items(r, "text").map((t) => [t.id.slice(5), t.state || "text"]));
 /** A picture nobody has scanned, or a PDF known to hold one. */

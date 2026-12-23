@@ -14,16 +14,18 @@ private final class Pages: WKWebView {
 @MainActor final class Main: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
     let window = MainWindow(contentRect: .init(x: 0, y: 0, width: 1180, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     let web: WKWebView, home: URL
-    private let look = QuickLook(), signIn: SignIn, version: String
+    private let look = QuickLook(), scans = Scans(), signIn: SignIn, version: String
     private var turn = 0
 
     init(roots: [URL], home: URL, clientId: String, version: String, store: WKWebsiteDataStore) {
         let files = Files(roots), c = WKWebViewConfiguration()
         c.setURLSchemeHandler(files, forURLScheme: Files.scheme); c.websiteDataStore = store; c.writingToolsBehavior = .none
+        c.preferences.inactiveSchedulingPolicy = .none   // scanning and locking go on behind other windows
         web = Pages(frame: .zero, configuration: c); self.home = home; self.version = version; signIn = SignIn(clientId: clientId)
         super.init()
         c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "mac")
         files.onDocument = { [unowned self] in open($0, name: $1, kind: $2, turn: $3) }
+        files.onScan = { [unowned self] in await scans.open($0, kind: $1) }
         web.navigationDelegate = self; web.uiDelegate = self; web.allowsMagnification = false; web.allowsLinkPreview = false; web.underPageBackgroundColor = .windowBackgroundColor
         look.tell = { [unowned self] name in Task { await event(name) } }; window.look = look
         window.title = "Health Records"; window.contentView = web; window.delegate = self; window.isReleasedWhenClosed = false; window.isRestorable = false
@@ -64,6 +66,9 @@ private final class Pages: WKWebView {
             return try await touch(id).base64EncodedString()
         case "close": turn = max(turn, q["turn"] as? Int ?? turn); closeDocument()
         case "print": printPage()
+        case "scanPage": return try await scans.page(q["id"] as? Int ?? 0, q["n"] as? Int ?? 0)
+        case "scanClose": scans.close(q["id"] as? Int ?? 0)
+        case "scanning": scans.busy(q["on"] as? Bool ?? false)
         default: throw Refusal("refused")
         }
         return nil
@@ -76,11 +81,11 @@ private final class Pages: WKWebView {
 
     /// Runs one of the page's own actions and waits for it: "new", "find", "settings" or "lock".
     func event(_ name: String) async { _ = try? await web.callAsyncJavaScript("await globalThis.macEvent?.(name)", arguments: ["name": name], contentWorld: .page) }
-    /// Hides everything at once, then locks. Waits, but not for ever: the Mac may be going to sleep.
+    /// For sleep and quitting: hides everything at once, then locks, and ends any scanning. Waits, but not for ever: the Mac may be going to sleep.
     func lockNow(wait seconds: Double) {
-        closeDocument()
+        closeDocument(); scans.closeAll()
         var done = false
-        Task { await event("lock"); done = true }
+        Task { await event("sleep"); done = true }
         let end = Date.now + seconds
         while !done, Date.now < end { RunLoop.main.run(mode: .default, before: min(end, .now + 0.05)) }
     }
@@ -92,8 +97,8 @@ private final class Pages: WKWebView {
         return a.targetFrame?.isMainFrame == true && u.scheme == Files.scheme && u.host() == home.host() && u.path == home.path ? .allow : .cancel
     }
     func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
-    func webViewWebContentProcessDidTerminate(_ w: WKWebView) { closeDocument(); w.load(URLRequest(url: home)) }
-    func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { turn = 0; closeDocument() }
+    func webViewWebContentProcessDidTerminate(_ w: WKWebView) { closeDocument(); scans.closeAll(); w.load(URLRequest(url: home)) }
+    func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { turn = 0; closeDocument(); scans.closeAll() }
 
     func webView(_ w: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo) async -> [URL]? {
         let o = NSOpenPanel(); o.allowsMultipleSelection = p.allowsMultipleSelection; o.canChooseDirectories = false; o.allowedContentTypes = [.pdf, .jpeg, .png, .heic]

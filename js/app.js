@@ -16,7 +16,7 @@ import "./screens/overview.js";
 import "./screens/timeline.js";
 import "./screens/tests.js";
 import "./screens/review.js";
-import { findText, resetTexts } from "./screens/texts.js";
+import { findText, resetTexts, startScanner } from "./screens/texts.js";
 import { CONFIG } from "../config.js";
 
 const root = document.documentElement, LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -387,6 +387,10 @@ async function run() {
   // Holding Return must not press one button after another.
   addEventListener("keydown", (e) => { if (e.repeat && e.key === "Enter" && e.target.tagName !== "TEXTAREA") { e.preventDefault(); e.stopPropagation(); } }, true);
   Object.assign(app, { keeper, device, notices, trouble: troubleScreen, settings });
+  if (mac) {
+    startScanner(mac);
+    setInterval(() => { if (keeper.unlocked && !keeper.trouble) sync(); }, 120000);   // what the iPhone has added meanwhile
+  }
   matchMedia("(min-width: 56.25rem)").addEventListener("change", () => refresh({ force: true }));
   const away = () => { if (mac?.looking) return; cover(true); keeper.session.hidden(); if (keeper.unlocked) keeper.saveDraft().catch(() => {}); };
   const again = async () => { await keeper.session.visible(document.hasFocus()); if (keeper.unlocked) sync(); };
@@ -409,6 +413,7 @@ async function run() {
   addEventListener("drop", (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); if (free()) dropFiles([...e.dataTransfer.files]); } });
   for (const [name, go] of Object.entries({ new: () => goTo("add"), find: () => tools()[0].go(), settings })) mac?.on(name, () => free() && !isOpen() && go());
   mac?.on("lock", () => keeper.lock());
+  mac?.on("sleep", () => keeper.leave());   // also before quitting
   await boot();
 }
 const cantStart = (e) => problem("The app couldn't start", `${e.message} Private browsing can cause this, because the app needs to keep an encrypted copy on this device.`, () => location.reload());

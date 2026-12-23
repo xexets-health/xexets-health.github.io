@@ -6,6 +6,8 @@ import WebKit
     private static let types = ["html": "text/html", "js": "text/javascript", "mjs": "text/javascript", "css": "text/css", "png": "image/png", "wasm": "application/wasm", "webmanifest": "application/json", "gz": "application/octet-stream"]
     private let known: [String: URL]
     var onDocument: (Data, String, String, Int) -> Bool = { _, _, _, _ in false }
+    var onScan: (Data, String) async -> Data? = { _, _ in nil }
+    private var waiting = Set<ObjectIdentifier>()
 
     /// roots: folders whose files may be served. The list is made once, so no address can lead anywhere else.
     init(_ roots: [URL]) {
@@ -32,8 +34,13 @@ import WebKit
             let ok = onDocument(q.httpBody ?? Data(), head("X-Name").removingPercentEncoding ?? "", head("X-Kind"), Int(head("X-Turn")) ?? -1)
             return answer(ok ? 200 : 422, "text/plain", Data())
         }
+        if path == "/mac/scan", q.httpMethod == "POST" {
+            let me = ObjectIdentifier(task); waiting.insert(me)
+            Task { let r = await onScan(q.httpBody ?? Data(), q.value(forHTTPHeaderField: "X-Kind") ?? ""); if waiting.remove(me) != nil { answer(r == nil ? 422 : 200, "application/json", r ?? Data()) } }
+            return
+        }
         guard q.httpMethod == "GET", let f = known[path], let d = try? Data(contentsOf: f) else { return answer(404, "text/plain", Data()) }
         answer(200, Self.types[f.pathExtension]!, d)
     }
-    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) { waiting.remove(ObjectIdentifier(task)) }   // answering it now would be an error
 }

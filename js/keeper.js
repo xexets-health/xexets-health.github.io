@@ -8,6 +8,7 @@ import { drafts } from "./local.js";
 import { sendFile, sendReading, fetchFile, relockFiles, removeFiles, filesIn } from "./files.js";
 import { draftAsNote } from "./entries.js";
 import { Session } from "./session.js";
+import { AfterLock } from "./after-lock.js";
 import { createPasskey, getPrf } from "./passkey.js";
 
 const VAULT = "vault.json", DRAFT = "note";
@@ -40,12 +41,16 @@ export class Keeper {
   resetProblem = false; finishingReset = Promise.resolve();
   /** Set by the screens: returns unfinished typing, or null. */
   draft = () => null;
+  /** Set by the scanner: whether it has something to finish after locking, and what then gets the stand-in for this keeper. */
+  unfinished = () => false;
+  standIn = () => {};
+  #after = null; #leaving = false; #shut = null;
   #turn = 0; #pending = null; #pendingPasskey = null; #refreshing = Promise.resolve(); #closing = Promise.resolve(); #olds = [];
   #vaultProblem = null; #opening = false; #fresh = false; #keepDraft = true;
 
-  constructor({ drive, local, passkeys = { create: createPasskey, get: getPrf }, refreshWait = 1500, session = {}, onLocked = () => {}, now = Date.now }) {
-    Object.assign(this, { drive, local, passkeys, refreshWait, now });
-    this.session = new Session({ ...session, onLock: () => (this.#keepDraft ? this.saveDraft() : null), onLocked: () => { this.#forget(); onLocked(); } });
+  constructor({ drive, local, passkeys = { create: createPasskey, get: getPrf }, refreshWait = 1500, session = {}, onLocked = () => {}, onStandIn = () => {}, now = Date.now }) {
+    Object.assign(this, { drive, local, passkeys, refreshWait, now, onStandIn });
+    this.session = new Session({ ...session, onLock: () => { this.#handOver(); return this.#keepDraft ? this.saveDraft() : null; }, onLocked: () => { this.#forget(); onLocked(); } });
   }
 
   get unlocked() { return this.session.unlocked; }
@@ -114,6 +119,7 @@ export class Keeper {
       const device = await this.local.get("device"), draft = await this.local.get(draftKey), unsent = !!await this.local.get("unsent");
       const opens = new Set([vault.keyId, ...vault.previous.map((p) => p.keyId)]), shut = (blob) => blob && !opens.has(sealedWith(blob));
       const changed = vault.keyId !== old.keyId;
+      if (changed) await this.#after?.close();
       if (changed || shut(device) || shut(draft)) {
         const must = (unsent && !!device) || !!draft || (!!device && vault.vaultId !== old.vaultId);
         // If this fails, nothing below happens.
@@ -294,7 +300,7 @@ export class Keeper {
     let store;
     try {
       const olds = await previousMasters(this.vault, master);
-      await this.#limit(this.#closing);
+      await this.#limit(Promise.all([this.#closing, this.#after?.close()]));
       check();
       this.last && (this.last.retired = true);
       store = new RecordStore({ drive: this.drive, local: this.local, master, vaultId: this.vault.vaultId, olds, now: this.now });
@@ -324,9 +330,22 @@ export class Keeper {
   }
 
   async lock() { this.#turn++; await this.session.lock(); }
+  /** Before sleep and quitting: locks, and nothing goes on afterwards. */
+  async leave() {
+    this.#leaving = true;
+    try { this.#after?.close(); await this.lock(); this.#after?.close(); } finally { this.#leaving = false; }
+  }
+  /** While the key is still here: a copy of it for finishing what is being scanned. */
+  #handOver() {
+    if (this.#leaving || !this.#keepDraft || !this.store || this.trouble || !this.unfinished()) return;
+    this.#after = new AfterLock({ drive: this.drive, local: this.local, keys: [this.session.master, ...this.#olds], vaultId: this.vault.vaultId, keyId: this.vault.keyId, now: this.now,
+      ready: new Promise((ok) => { this.#shut = ok; }), onStore: (s) => { this.last = s; } });
+    this.standIn(this.#after); this.onStandIn(this.#after);
+  }
   #forget() {
     this.#turn++;
     this.#closing = this.store?.close() || Promise.resolve();
+    this.#shut?.(this.#closing); this.#shut = null;
     this.#pending?.master?.fill(0);
     for (const k of this.#olds) k.fill(0);
     Object.assign(this, { store: null, trouble: null, source: null, problem: null, mustSetPassword: false });
@@ -336,7 +355,7 @@ export class Keeper {
   /** Leaves OneDrive alone. */
   async forgetDevice() {
     this.#keepDraft = false;
-    try { await this.lock(); await this.#closing; await this.local.clear(); } finally { this.#keepDraft = true; }
+    try { await this.lock(); await Promise.all([this.#closing, this.#after?.close()]); await this.local.clear(); } finally { this.#keepDraft = true; }
     this.vault = null; this.#archives = [];
   }
 
