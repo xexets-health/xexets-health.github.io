@@ -11,7 +11,7 @@ import WebKit
         #if TRIAL
         // Only for trying the app during development: invented records, from the working folder, and nothing kept.
         let root = URL(filePath: ProcessInfo.processInfo.environment["HR_ROOT"]!)
-        main = Main(roots: [URL(filePath: ProcessInfo.processInfo.environment["HR_WEB"]!), root], home: URL(string: "\(Files.scheme)://localhost/?demo=records")!, clientId: "", version: "trial", store: .nonPersistent())
+        main = Main(roots: [URL(filePath: ProcessInfo.processInfo.environment["HR_WEB"]!), root], home: URL(string: ProcessInfo.processInfo.environment["HR_HOME"] ?? "\(Files.scheme)://localhost/?demo=records")!, clientId: "", version: "trial", store: .nonPersistent())
         Task { await trial() }
         #else
         main = Main(roots: [Bundle.main.resourceURL!.appending(path: "web")], home: URL(string: "\(Files.scheme)://app/")!, clientId: info("ClientID"), version: info("CFBundleShortVersionString"), store: .default())
