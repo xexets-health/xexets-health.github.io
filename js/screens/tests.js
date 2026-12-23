@@ -7,13 +7,17 @@ import { chart } from "../chart.js";
 import { sections, records, change } from "./frame.js";
 import { testRow, flagMark, units, openEntry } from "./rows.js";
 
+/** What a wide window shows beside the list until something is chosen. */
+let first = null;
 function pane() {
   const o = overview(records()), all = [...o.flagged, ...o.pinned, ...o.groups.flatMap((g) => g.tests)], groups = new Map();
   for (const row of all) { const g = row.test.group || "Other"; groups.set(g, [...(groups.get(g) || []), row]); }
-  return { title: "Tests", body: groups.size ? [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, list]) => [el("h2", {}, name), el("ul", { class: "rows results" }, list.sort((a, b) => a.test.name.localeCompare(b.test.name)).map(testRow))])
+  const sorted = [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, list]) => [name, list.sort((a, b) => a.test.name.localeCompare(b.test.name))]), id = sorted[0]?.[1][0].test.id;
+  if (id && first?.id !== id) first = { id, draw: testPage(id) };   // kept, with the unit chosen there
+  return { title: "Tests", first: id && first.draw, body: groups.size ? sorted.map(([name, list]) => [el("h2", {}, name), el("ul", { class: "rows results" }, list.map(testRow))])
     : p("No results yet. Add a blood test, and each test in it gets its own page here.") };
 }
-sections.tests = { label: "Tests", pane };
+sections.tests = { label: "Tests", pane, reset: () => { first = null; } };
 
 /** Newest first. A converted value always stands beside what the report said. */
 function table(points, unit) {

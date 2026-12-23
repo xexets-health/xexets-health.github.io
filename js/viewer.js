@@ -2,6 +2,8 @@
 import { el, p } from "./ui.js";
 import { openPdf } from "./pages.js";
 
+/** For IntersectionObserver: up to a screen away, whether the window or a part of it scrolls. */
+export const NEAR = { rootMargin: "50% 0px", scrollMargin: "50% 0px" };
 const SHARP = 2.5, MAX_PIXELS = 12e6;   // iPhones refuse larger canvases
 
 function image(bytes, kind, name) {
@@ -38,7 +40,7 @@ async function pdfPages(bytes, alive) {
     s.busy = false;
   }
   // Pages far from view are emptied again: a long scan would otherwise fill the phone's memory.
-  watch = new IntersectionObserver((seen) => { for (const { target, isIntersecting } of seen) { const s = pages.get(target); s.want = isIntersecting; if (!isIntersecting) s.task?.cancel(); settle(target); } }, { rootMargin: "100% 0px" });
+  watch = new IntersectionObserver((seen) => { for (const { target, isIntersecting } of seen) { const s = pages.get(target); s.want = isIntersecting; if (!isIntersecting) s.task?.cancel(); settle(target); } }, { rootMargin: "100% 0px", scrollMargin: "100% 0px" });
   for (let n = 1; n <= doc.numPages; n++) {
     if (!alive()) { await close(); break; }
     const v = (await doc.getPage(n)).getViewport({ scale: 1 }), w = Math.round(v.width), h = Math.round(v.height), canvas = el("canvas", { role: "img", "aria-label": `Page ${n} of ${doc.numPages}`, width: w, height: h });

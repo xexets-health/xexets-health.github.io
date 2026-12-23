@@ -5,6 +5,7 @@ import { timeline, search, years, places } from "../views.js";
 import { sections, records, visit, goTo } from "./frame.js";
 import { entryRow, openTest } from "./rows.js";
 import { healthPage } from "./health.js";
+import { entryPage } from "./entry.js";
 import { unscannedNote } from "./texts.js";
 
 const TAGS = 6, blank = () => ({ text: "", kind: "", labels: [], year: "", place: "" });
@@ -34,7 +35,8 @@ function pane() {
       : [active() ? p("Nothing matches these filters.") : p("Nothing is recorded yet. Use Add to write the first record.")]), ...(filter.text.trim() ? [unscannedNote()].filter(Boolean) : []));
   }
   draw(); results();
-  return { title: "Timeline", body: [entries(r).length > 0 && [find.node, chips], list] };
+  const newest = timeline(r, filter)[0]?.entries[0].entry.id;
+  return { title: "Timeline", first: newest && (() => entryPage(newest)), body: [entries(r).length > 0 && [find.node, chips], list] };
 }
 sections.timeline = { label: "Timeline", pane, reset: () => { filter = blank(); more = false; } };
 export function showKind(kind) { filter = { ...blank(), kind }; goTo("timeline"); }

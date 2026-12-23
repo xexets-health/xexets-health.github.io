@@ -37,7 +37,7 @@ test("Touch ID works through the keeper like any other device: turned on, used, 
 });
 
 test("a document sent just before locking is marked as older than the lock", async () => {
-  const { mac, sent } = bridge({ close: null, cover: null }), bytes = new Uint8Array([1, 2, 3]);
+  const { mac, sent } = bridge({ close: null }), bytes = new Uint8Array([1, 2, 3]);
   await mac.showDocument(bytes, { name: "Référto è.pdf", kind: "pdf" }); const shown = sent.at(-1);
   assert.equal(decodeURIComponent(shown.headers["X-Name"]), "Référto è.pdf"); assert.equal(shown.method, "POST"); assert.deepEqual([...bytes], [0, 0, 0]);
   mac.closeDocument(); assert.ok(sent.at(-1).turn > Number(shown.headers["X-Turn"]));
@@ -47,10 +47,10 @@ const stub = `globalThis.sent = []; globalThis.webkit = { messageHandlers: { mac
 test("Mac screens", { skip: !bin && "no Chromium test browser found", concurrency: true }, async (t) => {
   await start(t);
   await Promise.all([
-    t.test("a file opens beside the record, and locking closes it", async (t) => {
-      const js = await page(t, "/?demo=records", stub);
-      const r = await js("go('Latest blood test'); go('Referto novembre'); await until(()=>sent.includes('/mac/document')); const a=[h().startsWith('Blood test'), decodeURIComponent(shown.headers['X-Name'])]; await demo.keeper.lock(); return [...a, sent.lastIndexOf('close')>sent.indexOf('/mac/document'), h()]");
-      assert.deepEqual(r, [true, "Referto novembre.pdf", true, "Locked"]);
+    t.test("a click on the document opens Quick Look; reading there doesn't lock the app, leaving it does", async (t) => {
+      const js = await page(t, "/?demo=records", stub); await js.size(1440, 900);
+      const r = await js("go('Overview'); go('Latest blood test'); await until(()=>document.querySelector('.doc')); document.querySelector('.doc').scrollIntoView(); await until(()=>document.querySelector('.doc canvas')?.dataset.drawn); document.querySelector('.doc canvas').click(); await until(()=>sent.includes('/mac/document')); await w(50); const s=demo.keeper.session, calls=[]; for (const n of ['blurred','visible','activity']) { const f=s[n].bind(s); s[n]=(...a)=>{calls.push(n); return f(...a)}; } dispatchEvent(new Event('blur')); const o=[decodeURIComponent(shown.headers['X-Name']), calls.join()]; await macEvent('active'); await macEvent('away'); o.push(calls.join()); document.hasFocus=()=>false; await macEvent('closed'); o.push(calls.join()); dispatchEvent(new Event('blur')); o.push(calls.join()); await demo.keeper.lock(); return [...o, sent.lastIndexOf('close')>sent.indexOf('/mac/document'), h()]");
+      assert.deepEqual(r, ["Referto novembre.pdf", "", "visible,activity,blurred", "visible,activity,blurred,blurred", "visible,activity,blurred,blurred,blurred", true, "Locked"]);
     }),
     t.test("the Mac menu opens a new record, search and settings, and locks; never over an open form", async (t) => {
       const js = await page(t, "/?demo=records", stub);

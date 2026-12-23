@@ -1,4 +1,4 @@
-// What the Mac app adds: its own Microsoft sign-in, Touch ID, and documents beside the records. In a browser, mac is null.
+// What the Mac app adds: its own Microsoft sign-in, Touch ID, and documents in Quick Look. In a browser, mac is null.
 import { DriveError } from "./onedrive.js";
 import { PasskeyError } from "./passkey.js";
 import { b64, unb64 } from "./vault.js";
@@ -6,7 +6,7 @@ import { b64, unb64 } from "./vault.js";
 /** call: sends one message to the Swift side and resolves with its answer. It refuses with a short code as the message. */
 export function connect(call, { fetch = (...a) => globalThis.fetch(...a), reload = () => location.reload() } = {}) {
   const why = (e) => String(e?.message ?? e), handlers = new Map();
-  let account = null, changed = false, turn = 0, info = {};
+  let account = null, changed = false, turn = 0, info = {}, looking = false;
   const signIn = {
     get accountId() { return account?.id || null; },
     get username() { return account?.name || ""; },
@@ -38,16 +38,18 @@ export function connect(call, { fetch = (...a) => globalThis.fetch(...a), reload
     get version() { return info.version || ""; },
     /** bytes are used up. Each carries the number of locks before it, so one that arrives after a lock isn't shown. */
     async showDocument(bytes, { name, kind }) {
-      const at = turn, r = await fetch("/mac/document", { method: "POST", headers: { "X-Name": encodeURIComponent(name), "X-Kind": kind, "X-Turn": String(at) }, body: bytes });
-      bytes.fill(0);
+      const at = turn; looking = true; let r = null;   // before it opens: it takes the focus from the page
+      try { r = await fetch("/mac/document", { method: "POST", headers: { "X-Name": encodeURIComponent(name), "X-Kind": kind, "X-Turn": String(at) }, body: bytes }); }
+      finally { bytes.fill(0); if (!r?.ok || at !== turn) looking = false; }
       if (!r.ok) throw new Error(`“${name}” can't be shown. It may be damaged.`);
     },
-    closeDocument() { call({ do: "close", turn: ++turn }).catch(() => {}); },
-    cover(on) { call({ do: "cover", on }).catch(() => {}); },
+    /** Quick Look is open, so the page isn't in front, but the app is still in use. */
+    get looking() { return looking; },
+    closeDocument() { looking = false; call({ do: "close", turn: ++turn }).catch(() => {}); },
     print: () => call({ do: "print" }).catch(() => {}),
     on: (name, f) => handlers.set(name, f),
     /** Called by the Swift side for menus, sleep and quitting. */
-    event: async (name) => { await handlers.get(name)?.(); },
+    event: async (name) => { if (name === "closed") looking = false; await handlers.get(name)?.(); },
   };
 }
 

@@ -88,6 +88,9 @@ export function icon(name) {
 let leave = null;
 /** f runs when the page on screen is replaced, for example by locking. */
 export const onLeave = (f) => { leave = f; };
+const living = new Map();
+/** close runs once a page is shown without node. Unlike with onLeave, a page drawn again may keep the same node. */
+export const whileShown = (node, close) => { living.set(node, close); };
 const barButton = (t) => el("button", { type: "button", "aria-current": t.current ? "page" : null, onclick: t.go }, t.icon && icon(t.icon), el("span", {}, t.label));
 /**
  * screen: { title, up, tabs, tools: [{ label, icon, current, go }], side, body, locked, top, quiet }. Replaces everything on the page.
@@ -103,6 +106,7 @@ export function show({ title, up, tabs, tools, side, body, locked = false, top =
   const nav = tabs ? el("nav", { class: "tabs", "aria-label": "Sections" }, tabs.map(barButton)) : el("div", { class: "tabs" }, el("span", {}, "Health Records"));
   main.replaceChildren(...[tools && el("header", { class: "top" }, el("span", {}, "Health Records"), el("div", { class: "tools" }, tools.map(barButton))), nav,
     el("div", { class: "desk" }, side && el("aside", { class: "side", "aria-label": "List" }, side), el("section", { class: "sheet" }, up, heading, body))].filter(Boolean));
+  for (const [n, close] of living) if (!n.isConnected) { living.delete(n); close(); }
   if (side) main.querySelector(".sheet").scrollTop = top; else scrollTo(0, top);
   if (!quiet || had !== null) ((quiet ? [...main.querySelectorAll("button")].find((b) => nameOf(b) === had) : main.querySelector("[autofocus]")) || heading).focus({ preventScroll: true });
 }

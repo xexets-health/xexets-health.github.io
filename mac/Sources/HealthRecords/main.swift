@@ -1,5 +1,6 @@
 // Health Records for Mac. The records themselves are looked after by the same code as the web app, bundled with this one.
 import AppKit
+import Quartz
 import WebKit
 
 @MainActor final class Delegate: NSObject, NSApplicationDelegate {
@@ -23,6 +24,9 @@ import WebKit
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ a: NSApplication) -> Bool { true }
     func applicationSupportsSecureRestorableState(_ a: NSApplication) -> Bool { true }
+    func applicationDidResignActive(_ n: Notification) { main?.left() }
+    func applicationDidBecomeActive(_ n: Notification) { main?.returned() }
+    func applicationWillTerminate(_ n: Notification) { QuickLook.sweep() }
     /// Locking keeps whatever was being typed, encrypted.
     func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { main?.lockNow(wait: 3); return .terminateNow }
 
@@ -51,15 +55,19 @@ import WebKit
 
     #if TRIAL
     /// HR_SCRIPT: a file of JavaScript to run in the page. HR_SHOTS: a folder for pictures of the window.
+    private func files() -> String {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "health-records.quicklook")
+        return (FileManager.default.enumerator(atPath: dir.path)?.compactMap { $0 as? String } ?? []).filter { $0.contains(".") }.map { "\(($0 as NSString).lastPathComponent) \(String((try? FileManager.default.attributesOfItem(atPath: dir.path + "/" + $0)[.posixPermissions] as? Int) ?? 0, radix: 8))" }.joined(separator: ", ")
+    }
     private func trial() async {
         let e = ProcessInfo.processInfo.environment; setbuf(stdout, nil)
         guard let s = e["HR_SCRIPT"], let code = try? String(contentsOfFile: s, encoding: .utf8) else { return }
         NSApp.appearance = NSAppearance(named: e["HR_DARK"] != nil ? .darkAqua : .aqua)
         try? await Task.sleep(for: .seconds(2))
         for (i, part) in code.components(separatedBy: "\n//---\n").enumerated() {
-            if part.hasPrefix("//native lock") { main.lockNow(wait: 3); print("lock", main.hasDocument) }
+            if part.hasPrefix("//native close") { QLPreviewPanel.shared()?.close(); print("panel closed") } else if part.hasPrefix("//native lock") { main.lockNow(wait: 3); print("lock", main.hasDocument) }
             else { do { print(i, try await main.web.callAsyncJavaScript(part, contentWorld: .page) ?? "-") } catch { print(i, "ERROR", (error as NSError).userInfo["WKJavaScriptExceptionMessage"] ?? error) } }
-            try? await Task.sleep(for: .seconds(0.8)); print(i, "document", main.hasDocument, main.checkDocument(URL(filePath: "\(e["HR_SHOTS"] ?? "/tmp")/page-\(i).png")))
+            try? await Task.sleep(for: .seconds(0.8)); print(i, "document", main.hasDocument, files())
             if let dir = e["HR_SHOTS"], !part.contains("no picture"), let v = main.window.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
                 v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: URL(filePath: "\(dir)/mac-\(i).png"))
             }

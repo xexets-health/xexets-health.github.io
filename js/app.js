@@ -362,7 +362,7 @@ async function boot() {
 
 async function run() {
   if (self !== top) return show({ title: "Open this app directly", locked: true, body: p("For your safety, it doesn't run inside another page.") });
-  const cover = (on) => { root.classList.toggle("covered", on); mac?.cover(on); };
+  const cover = (on) => root.classList.toggle("covered", on);
   const events = { session: { onCover: cover }, onLocked: () => {
     guard.turn++; mac?.closeDocument();
     forget(); reset(); resetTexts(); say("");
@@ -388,14 +388,17 @@ async function run() {
   addEventListener("keydown", (e) => { if (e.repeat && e.key === "Enter" && e.target.tagName !== "TEXTAREA") { e.preventDefault(); e.stopPropagation(); } }, true);
   Object.assign(app, { keeper, device, notices, trouble: troubleScreen, settings });
   matchMedia("(min-width: 56.25rem)").addEventListener("change", () => refresh({ force: true }));
-  const away = () => { cover(true); keeper.session.hidden(); if (keeper.unlocked) keeper.saveDraft().catch(() => {}); };
+  const away = () => { if (mac?.looking) return; cover(true); keeper.session.hidden(); if (keeper.unlocked) keeper.saveDraft().catch(() => {}); };
   const again = async () => { await keeper.session.visible(document.hasFocus()); if (keeper.unlocked) sync(); };
   document.addEventListener("visibilitychange", () => (document.hidden ? away() : again()));
   addEventListener("pagehide", away);
   addEventListener("pageshow", (e) => { if (e.persisted) again(); });
   // A window left for another one often stays partly in sight, and then visibilitychange never comes.
   const inUse = () => { if (!document.hidden) keeper.session.visible(); };
-  addEventListener("blur", () => keeper.session.blurred());
+  addEventListener("blur", () => { if (!mac?.looking) keeper.session.blurred(); });
+  mac?.on("away", () => keeper.session.blurred());   // the whole app was left while Quick Look was open
+  mac?.on("closed", () => { if (!document.hasFocus()) keeper.session.blurred(); });   // perhaps to go on in Preview
+  mac?.on("active", async () => { await keeper.session.visible(); await keeper.session.activity(); });
   addEventListener("focus", inUse);
   for (const e of ["pointerdown", "keydown"]) addEventListener(e, inUse, { passive: true, capture: true });   // in case "focus" doesn't come
   addEventListener("online", sync);

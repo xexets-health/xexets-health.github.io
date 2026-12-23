@@ -1,4 +1,4 @@
-// The window: the app's own pages, with a document beside them when one is open, and the few things the pages may ask of the Mac.
+// The window: the app's own pages, a document in Quick Look when one is open, and the few things the pages may ask of the Mac.
 import AppKit
 import WebKit
 
@@ -12,9 +12,9 @@ private final class Pages: WKWebView {
 }
 
 @MainActor final class Main: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
-    let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1180, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+    let window = MainWindow(contentRect: .init(x: 0, y: 0, width: 1180, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     let web: WKWebView, home: URL
-    private let split = NSSplitView(), pane = DocumentPane(), signIn: SignIn, version: String
+    private let look = QuickLook(), signIn: SignIn, version: String
     private var turn = 0
 
     init(roots: [URL], home: URL, clientId: String, version: String, store: WKWebsiteDataStore) {
@@ -25,9 +25,8 @@ private final class Pages: WKWebView {
         c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "mac")
         files.onDocument = { [unowned self] in open($0, name: $1, kind: $2, turn: $3) }
         web.navigationDelegate = self; web.uiDelegate = self; web.allowsMagnification = false; web.allowsLinkPreview = false; web.underPageBackgroundColor = .windowBackgroundColor
-        pane.onClose = { [unowned self] in closeDocument() }
-        split.isVertical = true; split.dividerStyle = .thin; split.addArrangedSubview(web)
-        window.title = "Health Records"; window.contentView = split; window.delegate = self; window.isReleasedWhenClosed = false; window.isRestorable = false
+        look.tell = { [unowned self] name in Task { await event(name) } }; window.look = look
+        window.title = "Health Records"; window.contentView = web; window.delegate = self; window.isReleasedWhenClosed = false; window.isRestorable = false
         window.contentMinSize = .init(width: 400, height: 520); window.center(); window.setFrameAutosaveName("Main"); signIn.window = window
         web.load(URLRequest(url: home)); window.makeKeyAndOrderFront(nil)
     }
@@ -35,16 +34,13 @@ private final class Pages: WKWebView {
     // ---------------------------------------------------------------- documents
     private func open(_ d: Data, name: String, kind: String, turn at: Int) -> Bool {
         guard at >= turn else { return true }   // the records locked while it was on its way
-        let was = pane.superview != nil
-        guard pane.show(d, name: name, kind: kind) else { if was && pane.isEmpty { closeDocument() }; return false }
-        if !was { split.addArrangedSubview(pane); split.layoutSubtreeIfNeeded(); split.setPosition(split.bounds.width / 2, ofDividerAt: 0) }
-        return true
+        return look.show(d, name: name, kind: kind)
     }
-    func closeDocument() { pane.clear(); pane.removeFromSuperview() }
-    var hasDocument: Bool { pane.superview != nil }
-    #if TRIAL
-    func checkDocument(_ to: URL) -> String { pane.check(to) }
-    #endif
+    func closeDocument() { look.close() }
+    var hasDocument: Bool { look.isOpen }
+    /// Another app is in use, perhaps Preview.
+    func left() { if look.isOpen { Task { await event("away") } } }
+    func returned() { if look.isOpen { Task { await event("active") } } }
 
     // ---------------------------------------------------------------- what the pages may ask
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) async -> (Any?, String?) {
@@ -67,7 +63,6 @@ private final class Pages: WKWebView {
             guard let id = (q["id"] as? String).flatMap({ Data(base64Encoded: $0) }) else { throw Refusal("unavailable") }
             return try await touch(id).base64EncodedString()
         case "close": turn = max(turn, q["turn"] as? Int ?? turn); closeDocument()
-        case "cover": pane.isHidden = q["on"] as? Bool ?? true
         case "print": printPage()
         default: throw Refusal("refused")
         }
@@ -83,7 +78,7 @@ private final class Pages: WKWebView {
     func event(_ name: String) async { _ = try? await web.callAsyncJavaScript("await globalThis.macEvent?.(name)", arguments: ["name": name], contentWorld: .page) }
     /// Hides everything at once, then locks. Waits, but not for ever: the Mac may be going to sleep.
     func lockNow(wait seconds: Double) {
-        pane.isHidden = true
+        closeDocument()
         var done = false
         Task { await event("lock"); done = true }
         let end = Date.now + seconds
@@ -98,7 +93,7 @@ private final class Pages: WKWebView {
     }
     func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { closeDocument(); w.load(URLRequest(url: home)) }
-    func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { turn = 0; closeDocument(); pane.isHidden = false }
+    func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { turn = 0; closeDocument() }
 
     func webView(_ w: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo) async -> [URL]? {
         let o = NSOpenPanel(); o.allowsMultipleSelection = p.allowsMultipleSelection; o.canChooseDirectories = false; o.allowedContentTypes = [.pdf, .jpeg, .png, .heic]

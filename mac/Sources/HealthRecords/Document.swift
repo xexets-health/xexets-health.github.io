@@ -1,66 +1,69 @@
-// The original document beside its record, in Apple's viewer. It lives in memory only and goes when the records lock.
-import PDFKit
+// One document in Quick Look. It can only show files, so a readable copy is on this Mac while it is open, in a folder only this user can read.
+import AppKit
+import Quartz
 
-private final class QuietPDF: PDFView {
-    // The usual menu offers to look words up or search the web for them, which would send them away.
-    override func menu(for event: NSEvent) -> NSMenu? { let m = NSMenu(); m.addItem(withTitle: "Copy", action: #selector(copy(_:)), keyEquivalent: ""); return m }
-}
+@MainActor final class QuickLook: NSObject, QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+    private static let folder = FileManager.default.temporaryDirectory.appending(path: "\(Bundle.main.bundleIdentifier ?? "health-records").quicklook", directoryHint: .isDirectory)
+    private static let endings = ["pdf": "pdf", "image/jpeg": "jpg", "image/png": "png", "image/heic": "heic"]
+    private var file: URL?, watch: Any?, last = Date.distantPast
+    /// "active" while it is being used, "closed" once it is gone.
+    var tell: (String) -> Void = { _ in }
+    var isOpen: Bool { file != nil }
+    private var panel: QLPreviewPanel? { QLPreviewPanel.sharedPreviewPanelExists() ? QLPreviewPanel.shared() : nil }
 
-@MainActor final class DocumentPane: NSView, NSSearchFieldDelegate, PDFViewDelegate {
-    private let pdf = QuietPDF(), name = NSTextField(labelWithString: ""), search = NSSearchField(), result = NSTextField(labelWithString: "")
-    private var hits: [PDFSelection] = [], at = 0
-    var onClose: () -> Void = {}
-    var isEmpty: Bool { pdf.document == nil }
+    override init() { super.init(); Self.sweep() }
+    /// Also takes away what a crash may have left.
+    static func sweep() { try? FileManager.default.removeItem(at: folder) }
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        func button(_ symbol: String, _ label: String, _ action: Selector) -> NSButton {
-            let b = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: label)!, target: self, action: action); b.bezelStyle = .accessoryBarAction; b.toolTip = label; return b
-        }
-        name.lineBreakMode = .byTruncatingMiddle; name.font = .systemFont(ofSize: 13, weight: .semibold); name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal); name.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        result.textColor = .secondaryLabelColor; result.font = .systemFont(ofSize: 11)
-        search.placeholderString = "Find in document"; search.delegate = self; search.target = self; search.action = #selector(find); search.sendsWholeSearchString = true; search.recentsAutosaveName = nil; search.maximumRecents = 0
-        let bar = NSStackView(views: [name, result, search, button("minus.magnifyingglass", "Zoom out", #selector(smaller)), button("plus.magnifyingglass", "Zoom in", #selector(larger)), button("rotate.right", "Turn", #selector(turn)), button("xmark", "Close document", #selector(closeIt))])
-        bar.spacing = 8; bar.edgeInsets = .init(top: 8, left: 12, bottom: 8, right: 12)
-        pdf.autoScales = true; pdf.displayMode = .singlePageContinuous; pdf.delegate = self; pdf.backgroundColor = .underPageBackgroundColor
-        for v in [bar, pdf] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; addSubview(v) }
-        NSLayoutConstraint.activate([bar.topAnchor.constraint(equalTo: safeAreaLayoutGuide.topAnchor), bar.leadingAnchor.constraint(equalTo: leadingAnchor), bar.trailingAnchor.constraint(equalTo: trailingAnchor), search.widthAnchor.constraint(equalToConstant: 150),
-                                     pdf.topAnchor.constraint(equalTo: bar.bottomAnchor), pdf.leadingAnchor.constraint(equalTo: leadingAnchor), pdf.trailingAnchor.constraint(equalTo: trailingAnchor), pdf.bottomAnchor.constraint(equalTo: bottomAnchor)])
-    }
-    required init?(coder: NSCoder) { fatalError() }
-    override func draw(_ dirtyRect: NSRect) { NSColor.windowBackgroundColor.setFill(); dirtyRect.fill() }
-
-    func show(_ d: Data, name title: String, kind: String) -> Bool {
-        var doc: PDFDocument?
-        if kind == "pdf" { doc = PDFDocument(data: d) }
-        else if let image = NSImage(data: d), let page = PDFPage(image: image) { doc = PDFDocument(); doc!.insert(page, at: 0) }
-        guard let doc, doc.pageCount > 0, !doc.isLocked else { return false }
-        clear(); name.stringValue = title; name.toolTip = title; search.isHidden = kind != "pdf"; pdf.document = doc; pdf.autoScales = true; pdf.goToFirstPage(nil)
+    func show(_ d: Data, name: String, kind: String) -> Bool {
+        guard let ending = Self.endings[kind] else { return false }
+        var plain = String(name.map { "/:\\\0\n\r".contains($0) ? "-" : $0 }.prefix(120)); while plain.hasPrefix(".") { plain.removeFirst() }
+        if (plain as NSString).pathExtension.lowercased() != ending { plain += ".\(ending)" }
+        // A folder of its own each time: Quick Look remembers what it showed under the same name.
+        let home = Self.folder.appending(path: UUID().uuidString, directoryHint: .isDirectory), u = home.appending(path: plain), old = file
+        do {
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            guard FileManager.default.createFile(atPath: u.path, contents: d, attributes: [.posixPermissions: 0o400]) else { return false }
+        } catch { return false }
+        file = u
+        if let old { Self.remove(old) }
+        guard let p = QLPreviewPanel.shared() else { close(); return false }
+        if p.isVisible { p.reloadData() } else { p.makeKeyAndOrderFront(nil) }
+        // The page can't see what happens in Quick Look, and would lock as if nobody were there.
+        if watch == nil { watch = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .scrollWheel, .keyDown, .magnify, .leftMouseDragged]) { [weak self] e in
+            MainActor.assumeIsolated { if let self, Date.now.timeIntervalSince(self.last) > 5 { self.last = .now; self.tell("active") } }
+            return e
+        } }
         return true
     }
-    func clear() { pdf.document = nil; hits = []; at = 0; name.stringValue = ""; name.toolTip = nil; search.stringValue = ""; result.stringValue = "" }
-    #if TRIAL
-    /// What the viewer holds, drawn by itself: pictures of the window leave its pages blank.
-    func check(_ to: URL) -> String {
-        guard let p = pdf.document?.page(at: 0) else { return "no page" }
-        if let d = p.thumbnail(of: .init(width: 700, height: 900), for: .mediaBox).tiffRepresentation { try? NSBitmapImageRep(data: d)?.representation(using: .png, properties: [:])?.write(to: to) }
-        return "\(pdf.document!.pageCount) pages, visible \(pdf.visiblePages.count), zoom \(pdf.scaleFactor), text: \((p.string ?? "").prefix(80))"
-    }
-    #endif
+    private static func remove(_ u: URL) { try? FileManager.default.removeItem(at: u.deletingLastPathComponent()) }
 
-    @objc private func smaller() { pdf.zoomOut(nil) }
-    @objc private func larger() { pdf.zoomIn(nil) }
-    @objc private func turn() { guard let p = pdf.currentPage else { return }; p.rotation += 90; pdf.layoutDocumentView() }
-    @objc private func closeIt() { onClose() }
-    /// Return again goes to the next one.
-    @objc private func find() {
-        let t = search.stringValue.trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty, let doc = pdf.document else { hits = []; pdf.highlightedSelections = nil; result.stringValue = ""; return }
-        if hits.first?.string?.compare(t, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame { at = (at + 1) % hits.count }
-        else { hits = doc.findString(t, withOptions: [.caseInsensitive, .diacriticInsensitive]); at = 0; for h in hits { h.color = .systemYellow }; pdf.highlightedSelections = hits }
-        result.stringValue = hits.isEmpty ? "Not found" : "\(at + 1) of \(hits.count)"
-        if !hits.isEmpty { pdf.go(to: hits[at]); pdf.setCurrentSelection(hits[at], animate: true) }
+    /// Locking, or another page: gone at once.
+    func close() {
+        if let p = panel, p.isVisible, p.dataSource === self { p.orderOut(nil) }
+        ended(); Self.sweep()
     }
-    /// Links in a document would open the browser.
-    nonisolated func pdfViewWillClick(onLink sender: PDFView, with url: URL) {}
+    private func ended() {
+        if let watch { NSEvent.removeMonitor(watch) }; watch = nil
+        guard file != nil else { return }
+        file = nil; tell("closed")
+    }
+
+    // What the window passes on, from Quick Look looking for someone to control it.
+    func begin(_ p: QLPreviewPanel) { p.dataSource = self; p.delegate = self }
+    func end(_ p: QLPreviewPanel) {
+        p.dataSource = nil; p.delegate = nil
+        let old = file; ended()
+        // "Open with Preview" closes the panel first: Preview needs a moment to load the file.
+        if let old { DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Self.remove(old) } }
+    }
+    nonisolated func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { MainActor.assumeIsolated { file == nil ? 0 : 1 } }
+    nonisolated func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! { MainActor.assumeIsolated { file as NSURL? } }
+}
+
+final class MainWindow: NSWindow {
+    var look: QuickLook?
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { MainActor.assumeIsolated { look?.isOpen ?? false } }
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) { MainActor.assumeIsolated { look?.begin(panel) } }
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) { MainActor.assumeIsolated { look?.end(panel) } }
 }
