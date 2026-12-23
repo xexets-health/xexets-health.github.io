@@ -1,5 +1,6 @@
 // vault.json: one random master key, wrapped separately by the password, the recovery code and each passkey.
-// Its revision goes up with every change, so an older copy put back by OneDrive is noticed.
+// Its revision goes up with every change, so an older copy put back by OneDrive is noticed. It is the time of the change, not a count:
+// after going on with an older copy, a count would give out numbers that another device has already seen.
 // Nothing here touches the network. Functions return a new vault and never change the one passed in.
 import { randomBytes, passwordKey, passkeyKey, recoveryKey, previousKey, keyId, wrapMaster, unwrapMaster, VaultError } from "./crypto.js";
 import { checkPassword, newRecoveryCode, parseRecoveryCode } from "./secrets.js";
@@ -8,6 +9,8 @@ const ITERATIONS = 600000;
 const hex = (b) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 export const b64 = (b) => btoa(String.fromCharCode(...b));
 export const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+export const nextRevision = (...vaults) => Math.max(Date.now(), ...vaults.map((v) => v.revision + 1));
 
 async function wrapPassword(master, password) {
   const check = checkPassword(password);
@@ -68,7 +71,7 @@ export async function startReset(vault, master, password) {
   const olds = [master, ...await previousMasters(vault, master)];
   const fresh = await createVault({ password }), key = await previousKey(fresh.master);
   const previous = await Promise.all(olds.map(async (m) => ({ keyId: await keyId(m), wrapped: b64(await wrapMaster(m, key, "previous")) })));
-  return { ...fresh, vault: { ...fresh.vault, vaultId: vault.vaultId, revision: vault.revision + 1, previous } };
+  return { ...fresh, vault: { ...fresh.vault, vaultId: vault.vaultId, revision: nextRevision(vault), previous } };
 }
 
 export async function previousMasters(vault, master) {
@@ -76,7 +79,7 @@ export async function previousMasters(vault, master) {
   return Promise.all(vault.previous.map((p) => unwrapMaster(unb64(p.wrapped), key, "previous")));
 }
 
-export const finishReset = (vault) => ({ ...vault, revision: vault.revision + 1, previous: [] });
+export const finishReset = (vault) => ({ ...vault, revision: nextRevision(vault), previous: [] });
 
 export const writeVault = (vault) => new TextEncoder().encode(JSON.stringify(vault, null, 2));
 

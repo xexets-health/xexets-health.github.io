@@ -1,6 +1,6 @@
 // Everything the app does with the vault, without any screens: set up, unlock, lock, save, change keys.
 import { createVault, unlockWithPassword, unlockWithRecovery, unlockWithPasskey, changePassword, replaceRecovery, addPasskey, removePasskey,
-  startReset, previousMasters, readVault, writeVault, b64, unb64 } from "./vault.js";
+  startReset, previousMasters, nextRevision, readVault, writeVault, b64, unb64 } from "./vault.js";
 import { open, randomBytes, sealedWith, VaultError } from "./crypto.js";
 import { RecordStore, setUpVault, hasLeftovers, putAside, mergeRecords, startedFrom, emptyRecords, putItem } from "./records.js";
 import { ConflictError } from "./onedrive.js";
@@ -156,7 +156,7 @@ export class Keeper {
     let theirs = null;
     try { theirs = f && readVault(f.bytes); } catch { /* damaged: replace it */ }
     // Above both, so no device takes it for an older copy.
-    if (theirs && theirs.vaultId === mine.vaultId) mine = { ...mine, revision: Math.max(mine.revision, theirs.revision) + 1 };
+    if (theirs && theirs.vaultId === mine.vaultId) mine = { ...mine, revision: nextRevision(mine, theirs) };
     await this.drive.write(VAULT, writeVault(mine), f?.etag ?? null);
     return mine;
   }
@@ -239,7 +239,7 @@ export class Keeper {
   async #update(change) {
     this.#need();
     for (let i = 0; i < 4; i++) {
-      const { vault, etag } = await this.#readSame(), next = { ...await change(vault), revision: vault.revision + 1 };
+      const { vault, etag } = await this.#readSame(), next = { ...await change(vault), revision: nextRevision(vault) };
       this.#need();   // it may have been locked, and the key wiped, during the change
       try { await this.drive.write(VAULT, writeVault(next), etag); } catch (e) { if (e instanceof ConflictError) continue; throw e; }
       await this.#adopt(next);

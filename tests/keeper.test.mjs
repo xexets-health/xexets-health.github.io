@@ -327,7 +327,7 @@ test("choosing an older key file by mistake can be undone", async () => {
 test("a made-up key file in OneDrive can't make this device throw away its own", async () => {
   const { drive, mac } = await ready(); await add(mac, "one"); await mac.lock();
   const other = new FakeDrive(), x = device(other); await x.start(); await x.prepare(P3); await x.finishSetup();
-  const real = vaultIn(drive); await drive.write("vault.json", writeVault({ ...vaultIn(other), vaultId: real.vaultId, revision: 99 }), drive.files.get("vault.json").etag);
+  const real = vaultIn(drive); await drive.write("vault.json", writeVault({ ...vaultIn(other), vaultId: real.vaultId, revision: real.revision + 99 }), drive.files.get("vault.json").etag);
   const k = device(drive, mac.disk); assert.equal(await k.start(), "locked"); await assert.rejects(k.unlockPassword(P1), code("auth")); assert.equal(k.canGoBack, true);
   await k.goBack(P1); assert.equal(await k.start(), "locked"); await k.unlockPassword(P1); assert.deepEqual(texts(k), ["one"]);
 });
@@ -363,8 +363,8 @@ test("a second archive for the same key doesn't replace the first", async () => 
   const { drive, mac } = await ready(), phone = device(drive); await phone.start(); await phone.unlockPassword(P1); const v0 = drive.files.get("vault.json").bytes;
   await mac.prepareReset(P1, P2); await mac.commitReset(); await add(phone, "first"); await phone.lock();
   await phone.start(); await phone.useOneDriveVault().catch(() => {}); const v1 = drive.files.get("vault.json");
-  await drive.write("vault.json", writeVault({ ...readVault(v0), revision: 50 }), v1.etag); await phone.start(); await phone.unlockPassword(P1).catch(() => {}); await phone.lock();
-  await drive.write("vault.json", writeVault({ ...readVault(v1.bytes), revision: 60 }), drive.files.get("vault.json").etag); await phone.start(); await phone.unlockPassword(P2);
+  await drive.write("vault.json", writeVault({ ...readVault(v0), revision: readVault(v1.bytes).revision + 50 }), v1.etag); await phone.start(); await phone.unlockPassword(P1).catch(() => {}); await phone.lock();
+  await drive.write("vault.json", writeVault({ ...readVault(v1.bytes), revision: readVault(v1.bytes).revision + 60 }), drive.files.get("vault.json").etag); await phone.start(); await phone.unlockPassword(P2);
   for (let i = 0; i < 4 && phone.archived; i++) await phone.openArchive(P1).catch(() => phone.openArchive(P2)); assert.deepEqual(texts(phone), ["first"]);
 });
 
@@ -422,4 +422,16 @@ test("storage that can't be tidied doesn't stop the vault opening", async () => 
   await mac.prepareReset(P1, P2); await mac.commitReset(); await phone.start();
   for (const k of ["set", "remove"]) { const f = phone.disk[k]; phone.disk[k] = async (n, v) => { if (n === "archives") throw new Error("full"); return f(n, v); }; }
   await phone.unlockPassword(P2); assert.deepEqual(texts(phone), ["one"]); await phone.sync(); assert.equal((await add(phone, "two")).sent, true);
+});
+
+for (const fresh of [false, true]) test(`a reset after going on with an older key file is never taken for the older one${fresh ? ", also from a new device" : ""}`, async () => {
+  const { drive, mac } = await ready(), phone = device(drive); await add(mac, "one");
+  for (const [a, b] of [[P1, P2], [P2, P1], [P1, P2]]) await mac.changePassword(a, b);
+  await phone.start(); await phone.unlockPassword(P2);
+  drive.offline = true; await add(phone, "phone"); await phone.lock(); drive.offline = false; await mac.lock();
+  drive.restore("vault.json", 0);
+  const k = fresh ? device(drive) : mac; if (await k.start() === "vault-older") { await k.useOneDriveVault(); await k.start(); }
+  await k.unlockPassword(P1); await k.prepareReset(P1, P3); await k.commitReset(); await add(k, "two");
+  assert.equal(await phone.start(), "locked"); await phone.unlockPassword(P3); assert.equal(phone.trouble, null); assert.deepEqual(texts(phone), ["one", "two"]);
+  assert.ok(phone.archived); await phone.openArchive(P2); await k.sync(); assert.deepEqual(texts(k), ["one", "phone", "two"]);
 });
