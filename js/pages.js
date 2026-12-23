@@ -9,7 +9,7 @@ export async function openPdf(bytes) {
   // No scripts, no forms, no links: only the pages as pictures. useWasm: the page's own rules don't allow it.
   const task = lib.getDocument({ data: bytes, isEvalSupported: false, enableXfa: false, useWasm: false, wasmUrl: DECODERS, useSystemFonts: true, stopAtErrors: false }), close = () => task.destroy().catch(() => {});
   try { return { lib, doc: await task.promise, close }; }
-  catch (e) { await close(); throw new Error(e?.name === "PasswordException" ? "This PDF has a password of its own, so the app can't open it." : "This PDF can't be opened. It may be damaged."); }
+  catch (e) { await close(); throw Object.assign(new Error(e?.name === "PasswordException" ? "This PDF has a password of its own, so the app can't open it." : "This PDF can't be opened. It may be damaged."), { bad: ["PasswordException", "InvalidPDFException"].includes(e?.name) }); }
 }
 
 const canvasOf = (w, h) => { const c = document.createElement("canvas"); c.width = Math.round(w); c.height = Math.round(h); return c; };
@@ -28,7 +28,7 @@ export async function openPages(bytes, kind) {
   }
   let img;
   try { img = await createImageBitmap(new Blob([bytes], { type: kind }), { imageOrientation: "from-image" }); }
-  catch { throw new Error(kind === "image/heic" ? "This browser can't open HEIC photos. Safari can." : "This photo can't be opened. It may be damaged."); }
+  catch { throw Object.assign(new Error(kind === "image/heic" ? "This browser can't open HEIC photos. Safari can." : "This photo can't be opened. It may be damaged."), { bad: kind !== "image/heic" }); }
   return { count: 1, close: async () => img.close(), draw: async (n, { long, turn = 0 }) => {
     const side = turn % 180 !== 0, k = scaleFor(img.width, img.height, long), w = img.width * k, h = img.height * k, canvas = canvasOf(side ? h : w, side ? w : h), g = canvas.getContext("2d");
     g.imageSmoothingQuality = "high"; g.translate(canvas.width / 2, canvas.height / 2); g.rotate((turn * Math.PI) / 180); g.drawImage(img, -w / 2, -h / 2, w, h);

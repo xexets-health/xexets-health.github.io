@@ -216,6 +216,11 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
       const js = await page(t);
       assert.deepEqual(await js("b('Latest blood test').click(); go('Edit'); const e=find('Title').value; fill('Lab','Clinica Beta'); send(); await until(()=>!/^Edit/.test(h())); const a=h(); go('Edit'); fill('Title','Mine'); fill('Lab','Other'); send(); await until(()=>!/^Edit/.test(h())); return [e, a, h()]"), ["", "Blood test, Clinica Beta", "Mine"]);
     }),
+    t.test("an update in the background doesn't take Settings away", async (t) => {
+      const js = await page(t);
+      const r = await js("const {refresh}=await import('/js/screens/frame.js'), {putItem}=await import('/js/records.js'); b('Settings').click(); await until(()=>h()==='Settings'); await demo.keeper.save(r=>{putItem(r,{type:'note',text:'elsewhere'})}); refresh(); const a=h(); b('Change password').click(); await demo.keeper.save(r=>{putItem(r,{type:'note',text:'again'})}); refresh(); const c=h(); go('Cancel'); await until(()=>h()==='Settings'); go('Timeline'); await demo.keeper.save(r=>{putItem(r,{type:'note',text:'third one'})}); refresh(); return [a,c!=='Overview',h(),/third one/.test(text())]");
+      assert.deepEqual(r, ["Settings", true, "Timeline", true]);
+    }),
     t.test("a failed sign-out still leads to the lock screen", async (t) => {
       const js = await page(t);
       assert.equal(await js("demo.signin.signOut=async()=>{throw new Error('x')}; b('Settings').click(); await until(()=>h()==='Settings'); b('Remove my data').click(); b('Remove my data').click(); await w(2500); return !!document.querySelector('.sheet form')"), true);

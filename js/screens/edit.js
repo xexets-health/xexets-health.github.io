@@ -2,7 +2,7 @@
 import { el, p, field, form, action, choice, sure, say, guard } from "../ui.js";
 import { readValue, readDate, showDate } from "../values.js";
 import { TESTS, testById, matchTest, plainName, readUnit, isUnit, likelyUnit } from "../catalogue.js";
-import { KINDS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult, localDay, entryById, setText, docText } from "../entries.js";
+import { KINDS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult, localDay, entryById, textStates } from "../entries.js";
 import { putItem } from "../records.js";
 import { read, places, FLAGS } from "../views.js";
 import { app, records, sections, formPage, returnTo, back, visit, isWide } from "./frame.js";
@@ -14,6 +14,7 @@ import { readAll, applyReading, withoutFile, unused } from "./read.js";
 import { StopError } from "../reading.js";
 import { original } from "./original.js";
 import { settle } from "../waiting.js";
+import { findText, isComputer } from "./texts.js";
 
 const PLACE = { lab: "Lab", measure: null, note: null }, PERSON = { visit: "Doctor", scan: "Doctor", letter: "From", vaccination: "Given by" }, SUGGESTED_TAGS = 8;
 const HINTS = { lab: "Values from a lab report", measure: "Blood pressure, weight, temperature", scan: "X-ray, ultrasound, MRI", visit: "What was said and decided", letter: "From a doctor or hospital", note: "Anything else", vaccination: "Vaccine and date" };
@@ -22,9 +23,14 @@ const emptyRow = () => ({ id: newId(), name: "", raw: "", unit: "", range: "", n
 const isBlank = (x) => ![x.name, x.raw, x.unit, x.range, x.note].some((v) => String(v ?? "").trim());
 
 // ------------------------------------------------------------------ Add
-sections.add = { label: "Add", pane: () => ({ title: "What are you adding?", body: [
-  p("Choose a type first. Then type it in, or attach a PDF or photos and let the app read them."),
-  el("ul", { class: "rows" }, Object.entries(KINDS).map(([kind, name]) => el("li", {}, el("button", { type: "button", onclick: () => editEntry({ form: "entry", id: newId(), kind, date: kind === "note" || kind === "measure" ? today() : "", dateIs: kind === "lab" ? "sample" : "", title: "", labels: [], place: "", person: "", text: "", files: [], results: [], seen: {} }) }, el("span", { class: "title" }, name), el("span", { class: "hint" }, HINTS[kind]))))),
+const fresh = (kind, more = {}) => ({ form: "entry", id: newId(), kind, date: "", dateIs: kind === "lab" ? "sample" : "", title: "", labels: [], place: "", person: "", text: "", files: [], results: [], seen: {}, ...more });
+/** The short way: the file first, then a title. how: "camera" | "files". The picker must open within the tap itself. */
+const quick = (how) => editEntry(fresh("note", { quick: true }), null, { pick: how });
+sections.add = { label: "Add", pane: () => ({ title: "Add a record", body: [
+  !isComputer() && el("button", { type: "button", class: "main", onclick: () => quick("camera") }, "Take a picture"),
+  el("button", { type: "button", class: isComputer() ? "main" : "second", onclick: () => quick("files") }, "Attach PDFs or photos"),
+  el("h2", {}, "Or type it in"),
+  el("ul", { class: "rows" }, Object.entries(KINDS).map(([kind, name]) => el("li", {}, el("button", { type: "button", onclick: () => editEntry(fresh(kind, { date: kind === "note" || kind === "measure" ? today() : "" })) }, el("span", { class: "title" }, name), el("span", { class: "hint" }, HINTS[kind]))))),
   el("h2", {}, "Health summary"),
   el("ul", { class: "rows" }, Object.entries(HEALTH).map(([type, name]) => el("li", {}, el("button", { type: "button", onclick: () => editHealth({ form: "health", type, id: newId(), seen: {} }) }, el("span", { class: "title" }, name)))))] }) };
 
@@ -59,19 +65,22 @@ function filesField(d, start) {
     const lost = [...(d.pending || []).map((n) => `“${n}” wasn't added, because the app locked while it was being sent. Attach it again.`), ...(d.picking && !d.pending?.length ? ["The app locked while you were choosing files. Choose them again."] : [])];
     d.pending = []; d.picking = false; uploads.set(d, { sending: new Set(), problems: lost, draw: () => {}, reading: null });
   }
-  const state = uploads.get(d), { sending } = state, reader = el("div", {}), bar = el("progress", { max: 1, value: state.bar?.value || 0, "aria-label": "Reading" }), done = docText(records()), unread = () => d.files.filter((f) => !done.has(f.id) && !d.review?.files.includes(f.id));
+  const state = uploads.get(d), { sending } = state, reader = el("div", {}), bar = el("progress", { max: 1, value: state.bar?.value || 0, "aria-label": "Reading" }), had = new Set(d.results.map((x) => x.at?.file)), states = textStates(records()), unread = () => (isComputer() && ["lab", "measure", "note"].includes(d.kind) ? d.files.filter((f) => f.kind === "pdf" && [undefined, "text"].includes(states.get(f.id)) && !had.has(f.id) && !d.review?.files.includes(f.id)) : []);
   state.bar = bar;
   const apple = app.device === "iPhone" || app.device === "iPad";   // without HEIC in the list, iPhone hands over JPEG, which every browser can show
   const input = el("input", { type: "file", multiple: true, hidden: true, accept: `application/pdf,.pdf,image/jpeg,image/png${apple ? "" : ",image/heic,.heic"}`, oncancel: () => { d.picking = false; }, onchange: () => { const all = [...input.files]; input.value = ""; d.picking = false; if (isOpen(d)) send(all); } });
+  // Straight to the camera. One picture at a time is all it gives, so they are numbered here.
+  const camera = el("input", { type: "file", hidden: true, accept: "image/*", capture: "environment", oncancel: () => { d.picking = false; }, onchange: () => { const all = [...camera.files]; camera.value = ""; d.picking = false; if (isOpen(d)) send(all, (i) => `Picture ${d.files.length + sending.size + i + 1}.jpg`); } });
+  const pick = (how) => { d.picking = true; touch(); (how === "camera" ? camera : input).click(); };
   const row = (name, text, more) => el("li", { class: "file" }, el("span", {}, el("span", { class: "title" }, name), el("span", { class: "hint" }, text)), more);
   state.draw = () => {
     list.replaceChildren(...d.files.map((f) => row(f.name, size(f.size), el("button", { type: "button", class: "plain", onclick: () => { const read = d.review?.files.includes(f.id); withoutFile(d, f.id); touch(); if (read) editEntry(d); else state.draw(); } }, "Remove", el("span", { class: "unseen" }, ` ${f.name}`)))), ...[...sending].map((s) => row(s.name, s.done ? `Sending, ${Math.floor(s.done * 100)}%` : "Waiting to send")));
     problems.replaceChildren(...state.problems.map((t) => el("p", { class: "error" }, t)));
     const n = unread().length;
-    reader.replaceChildren(...(state.reading ? [el("p", { role: "status" }, "Reading on this device…"), bar, el("button", { type: "button", class: "second", onclick: () => { state.reading.stop = true; state.reading = null; state.draw(); } }, "Stop reading")]
-      : n && !sending.size ? [el("button", { type: "button", class: "main", onclick: read }, n > 1 ? `Read ${n} files now` : "Read now"), el("p", { class: "hint" }, "Or just save: the file stays marked “Not read yet”, and can be read later.")] : []));
+    reader.replaceChildren(...(state.reading ? [el("p", { role: "status" }, "Reading the PDF…"), bar, el("button", { type: "button", class: "second", onclick: () => { state.reading.stop = true; state.reading = null; state.draw(); } }, "Stop")]
+      : n && !sending.size ? [el("button", { type: "button", class: "second", onclick: read }, `Fill in values from the ${n > 1 ? "PDFs" : "PDF"}`), el("p", { class: "hint" }, "Optional. You check each value before it's saved. The PDF's words can be searched either way.")] : []));
   };
-  /** Reads every file not read yet. The form can be filled in meanwhile. */
+  /** Reads the values in every PDF not read yet. The form can be filled in meanwhile. */
   async function read() {
     const job = state.reading = { stop: false }, { turn } = guard, alive = () => !job.stop && turn === guard.turn && isOpen(d), files = unread();
     state.problems = []; bar.value = 0; state.draw();
@@ -85,8 +94,8 @@ function filesField(d, start) {
       if (state.node.isConnected) editEntry(d); else state.draw();
     } catch (e) { if (e instanceof StopError || !alive()) return; state.reading = null; state.problems.push(e.message); state.draw(); }
   }
-  async function send(files) {
-    const jobs = files.map((f) => ({ name: f.name, file: f, done: 0 })), waiting = () => { d.pending = [...sending].map((j) => j.name); };
+  async function send(files, called) {
+    const jobs = files.map((f, i) => ({ name: called?.(i) || f.name, file: f, done: 0 })), waiting = () => { d.pending = [...sending].map((j) => j.name); };
     state.problems = []; for (const j of jobs) sending.add(j);
     waiting(); touch(); state.draw();
     for (const j of jobs) {   // one at a time: a phone has little memory
@@ -99,7 +108,7 @@ function filesField(d, start) {
     }
   }
   state.draw(); if (start && unread().length) queueMicrotask(read);
-  return { sending, busy: () => !!state.reading, node: state.node = el("fieldset", {}, el("legend", {}, "Files"), list, reader, problems, input, el("button", { type: "button", class: "second", onclick: () => { d.picking = true; touch(); input.click(); } }, "Attach PDFs or photos"), el("p", { class: "hint" }, "Up to 100 MB each. They are encrypted before they leave this device.")) };
+  return { sending, pick, busy: () => !!state.reading, node: state.node = el("fieldset", {}, el("legend", {}, "Files"), list, reader, problems, input, !isComputer() && camera, !isComputer() && el("button", { type: "button", class: "second", onclick: () => pick("camera") }, "Take a picture"), el("button", { type: "button", class: "second", onclick: () => pick("files") }, "Attach PDFs or photos"), el("p", { class: "hint" }, "Up to 100 MB each. They are encrypted before they leave this device.")) };
 }
 
 /** Runs f now, or once the mouse button is up: redrawing under a click would swallow it. */
@@ -240,29 +249,29 @@ async function save(d, fields, work, next) {
     await app.keeper.save(work);
     if (!isOpen(d)) return;
     const more = versions() > before;
-    await finish();
+    await finish(); findText();
     say(more ? "This was changed on another device too, so both versions were kept." : app.keeper.unsent ? "Saved on this device. It will be sent when OneDrive can be reached." : "Saved.");
     return next;
   } finally { sheet.inert = false; if (sheet.isConnected) at?.focus?.({ preventScroll: true }); }
 }
 
 // ------------------------------------------------------------------ a record
-export function editEntry(d, message, { read = false } = {}) {
+export function editEntry(d, message, { read = false, pick = "" } = {}) {
   if (!app.keeper.unlocked) return;
   const exists = !!entryById(records(), d.id), again = isOpen(d) && isDirty(), kind = KINDS[d.kind] ? d.kind : "note", known = places(records()), warnings = el("div", { class: "warnings", role: "alert" });
   d.form = "entry";
   let accepted = "", since = 0, f = null;
   const button = () => f.querySelector(":scope > .main");
   begin(d, { changed: !!message || again, touched: () => { if (accepted) { accepted = ""; warnings.replaceChildren(); button().textContent = "Save"; } } });
-  const hasResults = kind === "lab" || kind === "measure" || d.results.some((x) => !isBlank(x)), results = hasResults && resultsField(d), tags = tagsField(d), files = filesField(d, read), first = ["lab", "scan", "letter", "visit"].includes(kind);   // a document usually comes first there
+  const hasResults = d.values || (!d.quick && (kind === "lab" || kind === "measure")) || d.results.some((x) => !isBlank(x)), results = hasResults && resultsField(d), tags = tagsField(d), files = filesField(d, read), first = d.quick || ["lab", "scan", "letter", "visit"].includes(kind);   // a document usually comes first there
   const date = bind(d, "date", "Date", { hint: "Day first: 3/2/2024. A month (2/2024) or a year is fine too. Without one, the day you add it is used.", placeholder: "", autocapitalize: "none" });
   date.input.addEventListener("change", () => results?.recheck?.());
   const place = PLACE[kind] === null && !d.place ? null : bind(d, "place", PLACE[kind] || "Place", { list: "places" }), person = PERSON[kind] || d.person ? bind(d, "person", PERSON[kind] || "Doctor") : null;
-  const text = bind(d, "text", kind === "note" ? "Note" : "Notes", { type: "textarea", rows: kind === "note" ? "8" : "3", autocorrect: "on", spellcheck: "true", ...(kind === "note" && !exists ? { autofocus: true } : {}) });
+  const text = bind(d, "text", kind === "note" && !d.quick ? "Note" : "Notes", { type: "textarea", rows: kind === "note" && !d.quick ? "8" : "3", autocorrect: "on", spellcheck: "true", ...(kind === "note" && !d.quick && !exists ? { autofocus: true } : {}) });
   const title = bind(d, "title", kind === "vaccination" ? "Vaccine" : "Title", { hint: kind === "vaccination" ? null : "Optional. Without one, the app makes one from what you type." });
-  const type = (d.from || d.review) && choice("Type", Object.entries(KINDS), kind, (v) => { d.kind = v; touch(); editEntry(d); }).node, wide = d.review && isWide(), whole = d.review && el("div", {});
-  const fields = el("div", {}, datalist("places", known), d.review && reviewNotice(d), d.review && !wide && el("details", { ontoggle: (e) => { if (e.target.open) beside.show(); } }, el("summary", {}, "Show the whole document"), whole), type, first && files.node, kind === "note" ? [title.node, text.node, date.node] : [title.node, date.node,
-    kind === "lab" && choice("This is the date of", [["sample", "The sample"], ["report", "The report"]], d.dateIs || "sample", (v) => { d.dateIs = v; touch(); }).node], place?.node, person?.node, results?.node, kind !== "note" && text.node, !first && files.node, tags.node);
+  const type = (d.from || d.review || d.quick || exists) && choice("Type", Object.entries(KINDS), kind, (v) => { d.kind = v; touch(); editEntry(d); }).node, wide = d.review && isWide(), whole = d.review && el("div", {});
+  const fields = el("div", {}, datalist("places", known), d.review && reviewNotice(d), d.review && !wide && el("details", { ontoggle: (e) => { if (e.target.open) beside.show(); } }, el("summary", {}, "Show the whole document"), whole), !d.quick && type, first && files.node, kind === "note" && !d.quick ? [title.node, text.node, date.node] : [title.node, date.node,
+    kind === "lab" && choice("This is the date of", [["sample", "The sample"], ["report", "The report"]], d.dateIs || "sample", (v) => { d.dateIs = v; touch(); }).node], d.quick && type, place?.node, person?.node, results?.node || ((d.quick || exists) && el("button", { type: "button", class: "second", onclick: () => { d.values = true; touch(); editEntry(d); document.querySelector(".result input")?.focus(); } }, "Type in values")), (kind !== "note" || d.quick) && text.node, !first && files.node, tags.node);
   f = moveOnReturn(form("Save", async () => {
     tags.commit(); results?.recheck?.();
     if (files.sending.size) throw new Error("A file is still being sent. Wait until it's done.");
@@ -281,7 +290,8 @@ export function editEntry(d, message, { read = false } = {}) {
     }
     return save(d, fields, (r) => { saveChecked(r, draft); }, () => { returnTo({ drop: !!d.from }); if (!exists || !document.querySelector(".facts")) openEntry(d.id); });
   }, fields, warnings));
-  formPage(exists ? `Edit ${KINDS[kind].toLowerCase()}` : `New ${KINDS[kind].toLowerCase()}`, [message && p(message), f, back("Cancel", () => leave((m) => editEntry(d, m)))], wide ? whole : null);
+  formPage(exists ? `Edit ${KINDS[kind].toLowerCase()}` : d.quick ? "New record" : `New ${KINDS[kind].toLowerCase()}`, [message && p(message), f, back("Cancel", () => leave((m) => editEntry(d, m)))], wide ? whole : null);
+  if (pick) files.pick(pick);
   if (!d.review) return;
   const beside = original(d, f, whole);
   Object.defineProperty(d.review, "look", { configurable: true, enumerable: false, value: (at) => { const side = wide && whole.closest(".side"), n = whole.querySelectorAll("canvas, img")[d.review.pages.indexOf(`${at.file}:${at.page}`)]; if (side && n && !d.review.turns[`${at.file}:${at.page}`]) side.scrollTop = n.offsetTop + at.y * n.clientHeight - side.clientHeight / 3; } });
@@ -299,7 +309,7 @@ function reviewNotice(d) {
 }
 function saveChecked(r, draft) {
   const v = draft.review;
-  if (draft.from) settle(r, draft, { texts: v?.texts || {} }); else { saveEntry(r, draft, draft.seen); for (const f of draft.files) if (v && f.id in v.texts) setText(r, f.id, draft.id, v.texts[f.id]); }
+  if (draft.from) settle(r, draft); else saveEntry(r, draft, draft.seen);
   const known = r.items.patients?.value || [], fresh = (v?.names || []).filter((n) => !known.some((x) => samePerson(x, n)));
   if (fresh.length) putItem(r, { type: "setting", id: "patients", value: [...known, ...fresh] });
 }

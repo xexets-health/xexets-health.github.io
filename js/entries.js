@@ -7,7 +7,7 @@ export const KINDS = { lab: "Blood test", measure: "Measurement", scan: "Scan re
 export const HEALTH = { allergy: "Allergy", medication: "Medication", condition: "Condition" };
 const FIELDS = ["kind", "date", "dateIs", "title", "labels", "place", "person", "text", "files"], RESULT = ["entry", "order", "test", "name", "raw", "decimal", "unit", "range", "note", "origin", "at"];
 const HEALTH_FIELDS = { allergy: ["name", "reaction", "text"], medication: ["name", "dose", "how", "since", "until", "text"], condition: ["name", "since", "until", "text"] };
-const TEXT_MAX = 20000, LABEL_MAX = 40, TITLE_MAX = 60, FAR = 5;
+const TEXT_MAX = 200000, LABEL_MAX = 40, TITLE_MAX = 60, FAR = 5;
 
 export const items = (r, type) => Object.values(r.items).filter((i) => !i.deleted && i.type === type);
 const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
@@ -27,9 +27,12 @@ export const lostResults = (r) => items(r, "result").filter((x) => !entryById(r,
 /** The date a record belongs to, saying so when it is only the day it was added. */
 export const dateText = (e) => `${showDate(e.date)}${e.dateIs === "added" ? " (date added)" : ""}`;
 
+/** A file's name says more than "Note", unless a camera made it up. */
+const fileTitle = (files) => { const n = (files?.[0]?.name || "").replace(/\.\w+$/, "").trim(); return /^(image|picture|photo|foto|img|scan|dsc)[\s_.-]*\d*$/i.test(n) ? "" : n.slice(0, TITLE_MAX); };
+
 export function titleOf(e) {
   if (e.title) return e.title;
-  if (e.kind === "note" || !KINDS[e.kind]) { const line = (e.text || "").trim().split("\n")[0]; return !line ? KINDS.note : line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX).trimEnd()}…` : line; }
+  if (e.kind === "note" || !KINDS[e.kind]) { const line = (e.text || "").trim().split("\n")[0]; return !line ? fileTitle(e.files) || KINDS.note : line.length > TITLE_MAX ? `${line.slice(0, TITLE_MAX).trimEnd()}…` : line; }
   const who = e.kind === "visit" ? e.person || e.place : e.place || e.person;
   return who ? `${KINDS[e.kind]}, ${who}` : KINDS[e.kind];
 }
@@ -42,7 +45,12 @@ export function extras(r) {
 }
 
 // ------------------------------------------------------------------ the text inside documents, for searching
-export const setText = (r, file, entry, text) => putItem(r, { type: "text", id: `text:${file}`, entry, text: String(text).slice(0, TEXT_MAX) });
+/** state: none for a PDF's own text, "scanned" when it was read from a picture, "scan" when (part of) it still has to be, "failed" when the file can't be opened. */
+export const setText = (r, file, entry, text, state = "") => putItem(r, { type: "text", id: `text:${file}`, entry, ...(state && { state }), text: String(text).normalize("NFKC").replaceAll("\u00ad", "").slice(0, TEXT_MAX) });
+/** file ID -> "text" | "scanned" | "scan" | "failed" */
+export const textStates = (r) => new Map(items(r, "text").map((t) => [t.id.slice(5), t.state || "text"]));
+/** A picture nobody has scanned, or a PDF known to hold one. */
+export const needsScan = (f, states) => (states.has(f.id) ? states.get(f.id) === "scan" : f.kind !== "pdf");
 export const docText = (r) => new Map(items(r, "text").map((t) => [t.id.slice(5), t.text]));
 /** Once no record mentions a file, its text goes too. */
 function dropTexts(r, files) {

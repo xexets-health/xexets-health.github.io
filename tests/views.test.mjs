@@ -59,4 +59,17 @@ test("search by any name of a test, tags, files and text, ignoring accents", () 
   const s = (t) => { const x = V.search(r, t); return [x.tests.map((t) => t.id).join(), x.entries.map((e) => e.entry.kind).join(), x.health.map((h) => h.name).join()]; };
   assert.deepEqual(s("emoglobina"), ["haemoglobin", "lab", ""]); assert.deepEqual(s("Haemoglobin"), ["haemoglobin", "lab", ""]); assert.deepEqual(s("perche cosi"), ["", "letter", ""]); assert.deepEqual(s("GINOCCHIO"), ["", "letter", ""]); assert.deepEqual(s("risonanza"), ["", "letter", ""]); assert.deepEqual(s("ibu"), ["", "", "Ibuprofen"]); assert.deepEqual(s("  "), ["", "", ""]); assert.deepEqual(s("nothing"), ["", "", ""]);
 });
+test("search shows the words it found inside a document, with accents, ligatures and split words", async () => {
+  const { setText } = await import("../js/entries.js"), r = emptyRecords(), id = add(r, "2024", [], { kind: "letter", title: "Lettera", files: [{ id: "f1", name: "a.pdf", kind: "pdf", size: 1 }] });
+  setText(r, "f1", id, `${"Testo inventato. ".repeat(30)}Si consiglia proﬁlo tiroideo, perché la funzionalità epa-\ntica è nella norma. ${"Altro. ".repeat(4000)}ultimaparola`);
+  const f = (text) => V.timeline(r, { text })[0]?.entries[0]?.found;
+  const a = f("profilo"); assert.equal(a.hit, "profilo"); assert.ok(a.before.length < 60 && a.after.length < 120 && a.from === "a.pdf");
+  assert.equal(f("FUNZIONALITA perche").hit, "funzionalità"); assert.ok(V.timeline(r, { text: "epatica" }).length === 1); assert.ok(f("ultimaparola")); assert.equal(f("lettera"), undefined); assert.equal(f("lettera assente"), undefined);
+});
+test("needs scanning: pictures, and PDFs known to hold scans; not text PDFs, scanned files or damaged ones", async () => {
+  const { setText } = await import("../js/entries.js"), r = emptyRecords(), kinds = { f1: "image/jpeg", f2: "pdf", f3: "pdf", f4: "pdf", f5: "image/png", f6: "pdf" }, id = {};
+  for (const [f, kind] of Object.entries(kinds)) id[f] = add(r, "2024", [], { kind: "letter", files: [{ id: f, name: f, kind, size: 1 }] });
+  setText(r, "f2", id.f2, "part", "scan"); setText(r, "f3", id.f3, "all"); setText(r, "f5", id.f5, "words", "scanned"); setText(r, "f6", id.f6, "", "failed");
+  assert.deepEqual(V.toScan(r).map((x) => x.file.id).sort(), ["f1", "f2"]); assert.deepEqual(V.timeline(r)[0].entries.filter((e) => e.scan).map((e) => e.entry.id).sort(), [id.f1, id.f2].sort());
+});
 test("every type of record can be filtered", () => { const r = emptyRecords(); for (const kind of Object.keys(KINDS)) add(r, "2024", [], { kind }); for (const kind of Object.keys(KINDS)) assert.equal(V.timeline(r, { kind })[0].entries.length, 1); });

@@ -27,9 +27,9 @@ export function toLines(words) {
 }
 
 const times = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
-const PICTURE = 0.15, SOME = 0.03;
+const PICTURE = 0.15, SOME = 0.03, SHAPES = 150, MANY_PAGES = 400;
 /** How much of the page is pictures, 0 to 1. Hidden text means a scanner guessed it, so the whole page counts as one. */
-async function pictures(lib, page, area) {
+async function pictures(lib, page, area, bare = false) {
   const { fnArray, argsArray } = await page.getOperatorList(), { OPS } = lib, stack = [];
   const size = (x) => Math.abs(x[0] * x[3] - x[1] * x[2]);
   let m = [1, 0, 0, 1, 0, 0], covered = 0;
@@ -45,6 +45,8 @@ async function pictures(lib, page, area) {
     else if (f === OPS.paintImageMaskXObjectRepeat) covered += size(m) * Math.abs(a[1] * a[4] - a[2] * a[3]) * (a[5].length / 2);
     else if (f === OPS.paintInlineImageXObjectGroup || f === OPS.paintImageMaskXObjectGroup) for (const x of f === OPS.paintInlineImageXObjectGroup ? a[1] : a[0]) covered += size(m) * size(x.transform);
   }
+  // Hardly any words: is it an almost empty page, or are the letters drawn as shapes?
+  if (bare && covered / area <= SOME) return fnArray.filter((f) => f === OPS.constructPath).length > SHAPES ? 1 : 0;
   return covered / area;
 }
 /** The words of a page with real text, or null when it has to be read as a picture. */
@@ -86,18 +88,19 @@ function reader(alive) {
 }
 const sureOf = (words) => words.reduce((n, x) => n + (x.t.length > 1 && x.c > 60 ? x.t.length : 0), 0);
 
-/** onProgress gets 0 to 1. alive() turns false when the reading is no longer wanted. */
-export async function readFile(bytes, { kind, onProgress = () => {}, alive = () => true }) {
+/** scan: false reads only real text, and leaves out pages that are pictures. onProgress gets 0 to 1. alive() turns false when the reading is no longer wanted. */
+export async function readFile(bytes, { kind, scan = true, onProgress = () => {}, alive = () => true }) {
   let book, ocr = null, best = 0;
   const progress = (x) => { if (x > best) { best = Math.min(1, x); onProgress(best); } }, need = () => { if (!alive()) throw new StopError(); };
-  try { book = await openPages(bytes, kind); } catch (e) { throw new ReadError(e.message, /HEIC/.test(e.message)); }
+  try { book = await openPages(bytes, kind); } catch (e) { throw new ReadError(e.message, !e.bad); }
   try {
-    if (book.count > MAX_PAGES) throw new ReadError(`This document has ${book.count} pages. The app reads up to ${MAX_PAGES}.`);
-    const pages = []; let sure = true;
+    if (book.count > MAX_PAGES) throw new ReadError(`This document has ${book.count} pages. This scanner takes up to ${MAX_PAGES}.`, true);
+    const pages = []; let sure = true, left = 0;
     for (let n = 1; n <= book.count; n++) {
       need();
       const text = kind === "pdf" ? await realText(book.lib, await book.page(n)) : null;
       if (text) { pages.push(text); progress(n / book.count); continue; }
+      if (!scan) { left++; pages.push({ w: 1, h: 1, turn: 0, lines: [], picture: true }); progress(n / book.count); continue; }
       sure = false; ocr ??= reader(alive);
       const look = async (turn, long, from, to) => {
         need();
@@ -115,9 +118,28 @@ export async function readFile(bytes, { kind, onProgress = () => {}, alive = () 
       pages.push({ w: page.w, h: page.h, turn: page.turn, lines: [...lines.values()] }); progress(n / book.count);
     }
     need(); progress(1);
+    if (left === book.count) throw new ReadError("This PDF is a picture, so its values can't be filled in. Type them in, or search for its words once it's scanned.");
     return { v: 1, reader: sure ? "pdf" : "tesseract", sure, pages };
   } catch (e) {
     if (e instanceof ReadError || e instanceof StopError) throw e;
     throw alive() ? new ReadError("This document couldn't be read this time. Try again, or fill it in yourself.", true) : new StopError();
   } finally { ocr?.stop(); await book.close(); }
+}
+
+export const textOf = (reading) => reading.pages.map((q) => q.lines.map((l) => l.map((x) => x.t).join(" ")).join("\n")).filter(Boolean).join("\n\n");
+/** The words a PDF already holds, only for finding it. -> { text, scan }; scan: some of it is a picture and has to be scanned. Quick, and nothing is guessed. */
+export async function readText(bytes, { alive = () => true } = {}) {
+  let book;
+  try { book = await openPages(bytes, "pdf"); } catch (e) { throw new ReadError(e.message, !e.bad); }
+  try {
+    const out = []; let scan = false;
+    for (let n = 1; n <= Math.min(book.count, MANY_PAGES); n++) {
+      if (!alive()) throw new StopError();
+      const page = await book.page(n), { width, height } = page.getViewport({ scale: 1 }), { items } = await page.getTextContent(), few = items.reduce((a, x) => a + (x.str.match(/\S+/g) || []).length, 0) < FEW_WORDS;
+      if (await pictures(book.lib, page, width * height, few) > PICTURE) scan = true;
+      out.push(items.map((x) => x.str + (x.hasEOL ? "\n" : "")).join(" ").replace(/[^\S\n]+/g, " ").replace(/ ?\n ?/g, "\n").trim());
+      page.cleanup();
+    }
+    return { text: out.filter(Boolean).join("\n\n"), scan };
+  } catch (e) { if (e instanceof StopError) throw e; throw alive() ? new ReadError("This PDF couldn't be read this time.", true) : new StopError(); } finally { await book.close(); }
 }

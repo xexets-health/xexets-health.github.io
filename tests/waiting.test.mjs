@@ -65,7 +65,7 @@ test("two rows with one ID are refused, never merged", () => { const r = base(),
 test("each joined document keeps its own text", () => { const r = base(); W.addWaiting(r, [f("f2")], { id: "w2" }); W.join(r, ["w1", "w2"]); W.settle(r, sheet(r), { texts: { f1: "uno", f2: "due" } }); assert.deepEqual([...E.docText(r)], [["f1", "uno"], ["f2", "due"]]); });
 test("search finds words inside the document, and deleting the record deletes them", () => {
   const r = settle(base()); assert.deepEqual(V.search(r, "PERCHE ripetere").entries.map((e) => e.entry.id), ["w1"]); const d = E.editable(r, "w1"); E.deleteEntry(r, "w1", d.seen); assert.doesNotMatch(JSON.stringify(r), /ripetere/);
-  const q = settle(base()), e = E.editable(q, "w1"); E.saveEntry(q, { ...e, files: [], text: "kept" }, e.seen); assert.doesNotMatch(JSON.stringify(q), /ripetere/); const long = base(); W.settle(long, sheet(long), { text: "x".repeat(50000) }); assert.equal(long.items["text:f1"].text.length, 20000);
+  const q = settle(base()), e = E.editable(q, "w1"); E.saveEntry(q, { ...e, files: [], text: "kept" }, e.seen); assert.doesNotMatch(JSON.stringify(q), /ripetere/); const long = base(); W.settle(long, sheet(long), { text: "x".repeat(300000) }); assert.equal(long.items["text:f1"].text.length, 200000);
 });
 test("editing a record that came from a document keeps where its results are", () => {
   const r = settle(base()), d = E.editable(r, "w1"); E.saveEntry(r, { ...d, place: "Lab B" }, d.seen); const [x] = E.resultsOf(r, "w1"); assert.equal(x.at.file, "f1"); assert.equal(x.origin, "pdf");

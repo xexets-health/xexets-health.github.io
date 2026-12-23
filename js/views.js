@@ -1,5 +1,5 @@
 // What the screens show: records in, plain lists out. Nothing here changes a record.
-import { items, entries, entryById, resultsOf, titleOf, extras, KINDS, HEALTH, lostResults, docText } from "./entries.js";
+import { items, entries, entryById, resultsOf, titleOf, extras, KINDS, HEALTH, lostResults, textStates, needsScan } from "./entries.js";
 import { readValue, readRange, flagOf } from "./values.js";
 import { testById, convert, readUnit, showConverted, GROUPS } from "./catalogue.js";
 
@@ -78,24 +78,39 @@ const summary = (r, entry) => ({ entry: { ...entry, title: titleOf(entry) }, ...
 // ------------------------------------------------------------------ finding
 const plain = (s) => String(s ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const words = (t) => plain(t).split(/\s+/).filter(Boolean);
+/** Without accents and capitals, letter for letter, so a place in it is the same place in the text. */
+const fold = (s) => s.toLowerCase().replace(/[^\x00-\x7f]/g, (c) => c.normalize("NFD")[0]);
+/** Documents ready for searching. Kept per item, so typing stays quick; words split at the end of a line are added whole. */
+const folded = new WeakMap();
+const lowText = (t) => { let x = folded.get(t); if (!x) { const low = fold(t.text || ""); x = { low, all: [low, ...[...low.matchAll(/([a-z\u00df-\uffff]+)-\s*\n\s*([a-z\u00df-\uffff]+)/g)].map((m) => m[1] + m[2])].join(" ") }; folded.set(t, x); } return x; };
+const BEFORE = 40, AFTER = 90;
+/** The words around the first match in one of the texts. sources: [{ from, text, low }] */
+function around(sources, want) {
+  const longest = [...want].sort((a, b) => b.length - a.length), many = (s) => want.filter((w) => s.low.includes(w)).length, s = sources.reduce((a, b) => (many(b) > many(a) ? b : a), { low: "" }), w = longest.find((x) => s.low.includes(x));
+  if (!w) return undefined;
+  const at = s.low.indexOf(w), end = at + w.length, clean = (x) => x.replace(/\s+/g, " "), from = Math.max(0, at - BEFORE), to = Math.min(s.text.length, end + AFTER);
+  return { from: s.from, before: `${from ? "…" : ""}${clean(s.text.slice(from, at).replace(from ? /^\S*\s/ : /^/, ""))}`, hit: s.text.slice(at, end), after: `${clean(s.text.slice(end, to))}${to < s.text.length ? "…" : ""}` };
+}
 const namesOf = (t) => (t ? [t.name, ...(t.names || [])] : []);
 
 /** filter: { text, kind, labels, year, place }, all optional, all of them must hold. */
 export function timeline(r, { text = "", kind = "", labels = [], year = "", place = "" } = {}) {
-  const extra = extras(r), want = words(text), tags = labels.map(plain), of = new Map(), years = new Map(), names = new Map(), inside = want.length ? docText(r) : null;
+  const extra = extras(r), want = words(text), tags = labels.map(plain), of = new Map(), years = new Map(), names = new Map(), inside = new Map(want.length ? items(r, "text").map((t) => [t.id.slice(5), t]) : []), states = textStates(r);
   for (const x of items(r, "result")) if (of.has(x.entry)) of.get(x.entry).push(x); else of.set(x.entry, [x]);
   const testNames = (id) => { if (!names.has(id)) names.set(id, plain(namesOf(testById(id, extra)).join(" "))); return names.get(id); };
   for (const e of entries(r).sort(byDate).reverse()) {
     if ((kind && e.kind !== kind) || (year && e.date.slice(0, 4) !== year) || (place && plain(e.place) !== plain(place))) continue;
     if (tags.length) { const has = e.labels.map(plain); if (!tags.every((t) => has.includes(t))) continue; }
-    const list = of.get(e.id) || [];
+    const list = of.get(e.id) || []; let found;
     if (want.length) {
-      const all = `${plain([titleOf(e), KINDS[e.kind], ...e.labels, e.place, e.person, e.text, ...(e.files || []).flatMap((f) => [f.name, inside.get(f.id)]), ...list.map((x) => `${x.name} ${x.raw} ${x.note}`)].join(" "))} ${list.map((x) => testNames(x.test)).join(" ")}`;
+      const all = `${plain([titleOf(e), KINDS[e.kind], ...e.labels, e.place, e.person, e.text, ...(e.files || []).flatMap((f) => [f.name, inside.has(f.id) && lowText(inside.get(f.id)).all]), ...list.map((x) => `${x.name} ${x.raw} ${x.note}`)].join(" "))} ${list.map((x) => testNames(x.test)).join(" ")}`;
       if (!want.every((w) => all.includes(w))) continue;
+      const seen = plain([titleOf(e), KINDS[e.kind], ...e.labels].join(" "));
+      if (!want.every((w) => seen.includes(w))) found = around([...(e.text ? [{ from: "", text: e.text, low: fold(e.text) }] : []), ...(e.files || []).filter((f) => inside.has(f.id)).map((f) => ({ from: f.name, text: inside.get(f.id).text, low: lowText(inside.get(f.id)).low }))], want.filter((w) => !seen.includes(w)));
     }
     const y = e.date.slice(0, 4);
     if (!years.has(y)) years.set(y, []);
-    years.get(y).push({ entry: { ...e, title: titleOf(e) }, ...tally(list) });
+    years.get(y).push({ entry: { ...e, title: titleOf(e) }, ...tally(list), scan: (e.files || []).some((f) => needsScan(f, states)), ...(found && { found }) });
   }
   return [...years].map(([year, entries]) => ({ year, entries }));
 }
@@ -109,8 +124,8 @@ export function search(r, text) {
     health: Object.keys(HEALTH).flatMap((type) => items(r, type)).filter((i) => hit([i.name, HEALTH[i.type], i.dose, i.how, i.reaction, i.text].join(" "))),
   };
 }
-/** Records with a file nobody has read yet, newest first. */
-export function unreadEntries(r) { const done = docText(r); return entries(r).filter((e) => !e.conflictOf && e.files?.some((f) => !done.has(f.id))).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? -1 : 1)); }
+/** Every file that still has to be scanned before its words can be found: [{ file, entry }]. */
+export function toScan(r) { const states = textStates(r), seen = new Set(); return entries(r).flatMap((e) => (e.files || []).filter((f) => needsScan(f, states) && !seen.has(f.id) && seen.add(f.id)).map((file) => ({ file, entry: e.id }))); }
 export const years = (r) => [...new Set(entries(r).map((e) => e.date.slice(0, 4)))].sort().reverse();
 export const places = (r) => [...new Map(entries(r).filter((e) => e.place).map((e) => [plain(e.place), e.place])).values()].sort((a, b) => a.localeCompare(b));
 export { entryById, lostResults };

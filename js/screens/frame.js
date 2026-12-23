@@ -6,7 +6,7 @@ export const app = {};
 /** name -> { label, pane() }. Each screen file adds its own. */
 export const sections = {};
 const PLACES = ["overview", "timeline", "add", "tests"];
-let section = "overview", trail = [], live = false, seen = "", fromSide = false;
+let section = "overview", trail = [], live = false, seen = "", fromSide = false, drawn = -1;
 
 export const records = () => app.keeper.records;
 export const isWide = () => matchMedia("(min-width: 56.25rem)").matches;
@@ -31,6 +31,7 @@ function paint({ top = 0, quiet = false } = {}) {
   const backTo = at && (!wide || trail.length > 1) && back("Back", goBack);
   const own = open || (wide ? list.first?.() || { title: list.title, body: p("Choose something from the list to see it here.") } : list);
   show({ title: own.title, tabs: tabs(), tools: tools(open?.at), top, quiet, up: backTo, body: own.body, side: wide ? el("div", { onclick: () => { fromSide = false; } }, list.body) : null });
+  drawn = guard.shown;
   const side = document.querySelector(".side");
   if (side) { side.dataset.of = section; side.scrollTop = sideTop; side.addEventListener("click", () => { fromSide = true; }, true); }
 }
@@ -47,9 +48,9 @@ const listTop = {};
 export function goBack() { trail.pop(); paint({ top: trail.length ? trail.at(-1).top : isWide() ? 0 : listTop[section] }); }
 /** Back to the pages, after a form or Settings. drop: the page on top is about something that has gone. */
 export function returnTo({ drop = false } = {}) { if (drop) trail.pop(); paint({ top: trail.length ? trail.at(-1).top || 0 : (!isWide() && listTop[section]) || 0 }); }
-/** Shows changes that came from elsewhere, unless the user is typing or nothing is different. */
+/** Shows changes that came from elsewhere, unless the user is typing, nothing is different, or another screen (Settings) is open. */
 export function refresh({ force = false } = {}) {
-  if (!live || !app.keeper.unlocked || (!force && seen === state())) return;
+  if (!live || drawn !== guard.shown || !app.keeper.unlocked || (!force && seen === state())) return;
   if (document.activeElement?.closest?.("#app input, #app select") || trail.at(-1)?.draw.still) return;
   paint({ top: spot(), quiet: true });
 }

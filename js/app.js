@@ -15,6 +15,7 @@ import "./screens/overview.js";
 import "./screens/timeline.js";
 import "./screens/tests.js";
 import "./screens/review.js";
+import { findText, resetTexts } from "./screens/texts.js";
 import { CONFIG } from "../config.js";
 
 const root = document.documentElement, LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -170,6 +171,7 @@ async function opened() {
   if (keeper.trouble) return troubleScreen();
   keeper.finishingReset.then(refresh);
   await resume();
+  findText();
 }
 
 /** Back to an unfinished form if there is one, otherwise Overview. */
@@ -198,6 +200,7 @@ async function sync() {
   if (!keeper.unlocked) return;
   try { await keeper.sync(); } catch { if (keeper.trouble && !isOpen()) return troubleScreen(); }
   refresh();
+  if (keeper.unlocked && !keeper.trouble) findText();
 }
 async function goSignIn() { await keeper.saveDraft(); await signin.signIn(); }
 
@@ -360,7 +363,7 @@ async function run() {
   const cover = (on) => root.classList.toggle("covered", on);
   const events = { session: { onCover: cover }, onLocked: () => {
     guard.turn++;
-    forget(); reset(); say("");
+    forget(); reset(); resetTexts(); say("");
     show({ title: "Locked", locked: true, body: null });   // at once: nothing below may wait with records on the page
     if (!leaving) boot().catch(cantStart);
   } };

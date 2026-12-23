@@ -5,6 +5,7 @@ import { timeline, search, years, places } from "../views.js";
 import { sections, records, visit, goTo } from "./frame.js";
 import { entryRow, openTest } from "./rows.js";
 import { healthPage } from "./health.js";
+import { unscannedNote } from "./texts.js";
 
 const TAGS = 6, blank = () => ({ text: "", kind: "", labels: [], year: "", place: "" });
 let filter = blank(), more = false, wanted = "";
@@ -30,7 +31,7 @@ function pane() {
     if (active() !== wasActive) { wasActive = active(); draw(); }
     const found = timeline(r, filter);
     list.replaceChildren(...(found.length ? found.flatMap((y) => [el("h2", {}, y.year), el("ul", { class: "rows entries" }, y.entries.map(entryRow))])
-      : [active() ? p("Nothing matches these filters.") : p("Nothing is recorded yet. Use Add to write the first record.")]));
+      : [active() ? p("Nothing matches these filters.") : p("Nothing is recorded yet. Use Add to write the first record.")]), ...(filter.text.trim() ? [unscannedNote()].filter(Boolean) : []));
   }
   draw(); results();
   return { title: "Timeline", body: [entries(r).length > 0 && [find.node, chips], list] };
@@ -41,13 +42,13 @@ export function showLabel(label) { filter = { ...blank(), labels: [label] }; goT
 
 function searchPage() {
   const out = el("div", { "aria-live": "polite" });
-  const find = field("Search", { type: "search", value: wanted, autocomplete: "off", autofocus: true, hint: "Tests, records, places, tags and notes, in English or Italian.", oninput: () => { wanted = find.value; draw(); } });
+  const find = field("Search", { type: "search", value: wanted, autocomplete: "off", autofocus: true, hint: "Titles, notes, tests, tags, and the words inside your documents.", oninput: () => { wanted = find.value; draw(); } });
   const part = (title, list, row, cls = "") => list.length > 0 && [el("h2", {}, title), el("ul", { class: `rows ${cls}` }, list.map(row))];
   const link = (title, hint, go) => el("li", {}, el("button", { type: "button", onclick: go }, el("span", { class: "title" }, title), hint && el("span", { class: "hint" }, hint)));
   function draw() {
     const s = search(records(), wanted), none = !s.tests.length && !s.entries.length && !s.health.length;
     out.replaceChildren(...[wanted.trim() && none && p("Nothing found."), part("Tests", s.tests, (t) => link(t.name, "", () => openTest(t.id))),
-      part("Health lists", s.health, (i) => link(i.name, HEALTH[i.type], () => visit(() => healthPage(i.type)))), part("Records", s.entries, entryRow, "entries")].flat().filter(Boolean));
+      part("Health lists", s.health, (i) => link(i.name, HEALTH[i.type], () => visit(() => healthPage(i.type)))), part("Records", s.entries, entryRow, "entries"), wanted.trim() && unscannedNote()].flat().filter(Boolean));
   }
   draw();
   return { title: "Search", at: "search", body: [find.node, out] };

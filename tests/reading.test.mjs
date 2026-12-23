@@ -45,6 +45,18 @@ test("reading", { skip: !bin && "no Chromium test browser found", concurrency: t
       const r = await run(tt, "let on=true, ended=0; const W=Worker; globalThis.Worker=class extends W{terminate(){ended++;super.terminate()}}; const j=(await jpeg()).data; setTimeout(()=>{on=false},400); const t0=performance.now(), e=await fails(()=>R.readFile(j,{kind:'image/jpeg',alive:()=>on})); return [e[0],performance.now()-t0<2500,ended]");
       assert.deepEqual(r, ["StopError", true, 1]);
     }),
+    t.test("words for searching: all pages, almost empty ones too; only pictures ask for scanning", async (tt) => {
+      const r = await run(tt, "const j=await jpeg({long:900}), T=(pages)=>R.readText(P.makePdf(pages)), few={texts:[[40,60,'Pagina 2 di 2']]}; const a=await T([{texts:P.REPORT},few,{}]), b=await T([{texts:P.REPORT},{jpeg:j}]), c=await T([{texts:P.REPORT,jpeg:j,hidden:true}]); return [a.scan,/AURORA/.test(a.text)&&/Pagina 2 di 2/.test(a.text),b.scan,/AURORA/.test(b.text),c.scan,/AURORA/.test(c.text)]");
+      assert.deepEqual(r, [false, true, true, true, true, true]);
+    }),
+    t.test("words for searching: a long document is read to its end; a damaged one is known as damaged", async (tt) => {
+      const r = await run(tt, "const a=await R.readText(P.makePdf(Array.from({length:60},(_,i)=>({texts:[[40,60,'Pagina numero '+i]]})))); let e; try{await R.readText(P.makePdf([{texts:P.REPORT}]).slice(0,300))}catch(x){e=x} let s; try{await R.readText(P.makePdf([{}]),{alive:()=>false})}catch(x){s=x} return [/numero 59/.test(a.text),e.name,e.passing,s.name]");
+      assert.deepEqual(r, [true, "ReadError", false, "StopError"]);
+    }),
+    t.test("filling in values never scans: a mixed PDF gives its real pages, a scan says why not", async (tt) => {
+      const r = await run(tt, "const j=await jpeg({long:900}), W0=Worker; let n=0; globalThis.Worker=function(u,o){ if(/ocr/.test(u)) n++; return new W0(u,o) }; const a=await R.readFile(P.makePdf([{texts:P.REPORT},{jpeg:j}]),{kind:'pdf',scan:false}), e=await fails(()=>R.readFile(P.makePdf([{jpeg:j}]),{kind:'pdf',scan:false})); return [a.sure,has(a),a.pages[1].picture,/is a picture/.test(e[1]),n]");
+      assert.deepEqual(r, [true, [], true, true, 0]);
+    }),
     t.test("progress goes up to 1, and the reader can't reach the network once it has started", async (tt) => {
       const r = await run(tt, "const p=[]; await R.readFile((await jpeg({long:1500})).data,{kind:'image/jpeg',onProgress:x=>p.push(x)}); const w=new Worker('/js/ocr-worker.js'); const seen=await new Promise((ok,no)=>{w.onmessage=m=>ok(m.data);w.onerror=e=>no(new Error(e.message));w.postMessage({type:'start',check:true})}); w.terminate(); return [p.length>2,p.every((x,i)=>!i||x>=p[i-1]),p.at(-1),seen.network]");
       assert.deepEqual(r, [true, true, 1, []]);
