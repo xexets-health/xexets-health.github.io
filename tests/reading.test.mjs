@@ -42,7 +42,7 @@ test("reading", { skip: !bin && "no Chromium test browser found", concurrency: t
       assert.equal(r[0], 0); assert.deepEqual(r.slice(1).map((x) => x[0]), ["ReadError", "ReadError"]); assert.match(r[1][1], /damaged/);
     }),
     t.test("stopping ends the reader at once", async (tt) => {
-      const r = await run(tt, "let on=true, ended=0; const W=Worker; globalThis.Worker=class extends W{terminate(){ended++;super.terminate()}}; const j=(await jpeg()).data; setTimeout(()=>{on=false},400); const t0=performance.now(), e=await fails(()=>R.readFile(j,{kind:'image/jpeg',alive:()=>on})); return [e[0],performance.now()-t0<2500,ended]");
+      const r = await run(tt, "let on=true, ended=0; const W=Worker; globalThis.Worker=class extends W{constructor(u,o){super(u,o);this.ocr=/ocr/.test(u)} terminate(){if(this.ocr)ended++;super.terminate()}}; const j=(await jpeg()).data; setTimeout(()=>{on=false},400); const t0=performance.now(), e=await fails(()=>R.readFile(j,{kind:'image/jpeg',alive:()=>on})); return [e[0],performance.now()-t0<2500,ended]");
       assert.deepEqual(r, ["StopError", true, 1]);
     }),
     t.test("words for searching: all pages, almost empty ones too; only pictures ask for scanning", async (tt) => {

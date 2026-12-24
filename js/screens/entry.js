@@ -26,19 +26,21 @@ function inline(f) {
   if (open.has(f.id)) return open.get(f.id);
   const { turn } = guard, box = el("div", { class: "viewer soon" }, p("Opening…")); let v = null, gone = false;
   const alive = () => !gone && turn === guard.turn;
+  const back = () => { if (alive()) load(); };   // the connection is back after a failure
   async function load() {
+    removeEventListener("online", back);
     box.classList.add("soon"); box.replaceChildren(p("Opening…"));
     try {
       const bytes = await app.keeper.openFile(f); if (!alive()) return void bytes.fill(0);
       const x = await view(bytes, f, alive); if (!alive()) return void x.close();
       v = x; if (mac) { x.node.classList.add("opens"); x.node.title = "Open in Quick Look"; x.node.addEventListener("click", () => quickLook(f)); }
       box.replaceChildren(x.node);
-    } catch (e) { if (alive()) box.replaceChildren(el("p", { class: "error", role: "alert" }, e.message), el("button", { type: "button", class: "second", onclick: load }, "Try again")); }
+    } catch (e) { if (alive()) { addEventListener("online", back); box.replaceChildren(el("p", { class: "error", role: "alert" }, e.message), el("button", { type: "button", class: "second", onclick: load }, "Try again")); } }
     finally { box.classList.remove("soon"); }
   }
   const watch = new IntersectionObserver((seen) => { if (seen.some((x) => x.isIntersecting)) { watch.disconnect(); load(); } }, NEAR);
   watch.observe(box); open.set(f.id, box);
-  whileShown(box, () => { gone = true; watch.disconnect(); open.delete(f.id); v?.close(); });
+  whileShown(box, () => { gone = true; removeEventListener("online", back); watch.disconnect(); open.delete(f.id); v?.close(); });
   return box;
 }
 

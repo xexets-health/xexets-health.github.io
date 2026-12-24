@@ -48,6 +48,9 @@ export async function page(t, path = "/?demo=records", before = "") {
   return js;
 }
 
+/** As in flight mode: not even the app's own files can be fetched any more. */
+export const cutOff = async () => { const gone = new Promise((r) => server.close(r)); server.closeAllConnections(); await gone; };
+
 /** Starts the browser and a server for the app's files; both end with the test. */
 export async function start(t) {
   const types = { wasm: "application/wasm", html: "text/html", js: "text/javascript", mjs: "text/javascript", css: "text/css", png: "image/png", webmanifest: "application/json" };

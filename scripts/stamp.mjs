@@ -10,6 +10,8 @@ const add = (p) => {
   if (/\.js$/.test(p) && !p.startsWith("vendor/")) for (const [, a, b] of read(p).toString().matchAll(/^import [^"]*"([^"]+)"|new URL\("(\.\/[a-z-]+\.js)", import\.meta\.url\)/gm)) add(new URL(a || b, new URL(p, "http://x/")).pathname.slice(1));
 };
 for (const [, p] of read("index.html").toString().matchAll(/(?:src|href)="([^"]+)"/g)) add(p);
+// The PDF reader is only loaded when a document is opened, which may be in flight mode. Its worker names the two picture decoders it may need.
+for (const [, f] of read("js/pages.js").toString().matchAll(/"\.\.\/(vendor\/[^"]+\.mjs)"/g)) { add(f); for (const [, d] of read(f).toString().matchAll(/"([a-z0-9]+_nowasm_fallback\.js)"/g)) add(`vendor/${d}`); }
 for (const i of JSON.parse(read("manifest.webmanifest")).icons) add(i.src);
 
 const hash = (b, how) => createHash("sha256").update(b).digest(how);

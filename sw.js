@@ -1,7 +1,7 @@
 // Keeps one complete copy of the app itself on the device, so it opens without a connection.
 // Records never pass through here, and neither does anything sent to Microsoft.
 // VERSION and FILES are written by scripts/stamp.mjs.
-const VERSION = "records-8aaf44aa6e1c";
+const VERSION = "records-fabbfb76db9c";
 const FILES = {
   "./": "sha256-uTwq8p8l6L4oPRb5YY6UIaI5Qp4hB8d+CqV/NSaCUWo=",
   "app.css": "sha256-JedVjlFgNXweduTPajACoxYQxujYCY6k5DfdwXIctIc=",
@@ -30,7 +30,7 @@ const FILES = {
   "js/scanning.js": "sha256-YpOYov3/yLHsIfULzR7T5B2P8ys3azrSNIaYLpxE/dU=",
   "js/screens/draft.js": "sha256-xPZ4Jnav7b5Zq8mIzxdCEY3HoNpr1lgjbmjyEwKZiNs=",
   "js/screens/edit.js": "sha256-3PLLE2NYoLm/Te47NvZYvOtgam/5CdwY/DcID4jPWuY=",
-  "js/screens/entry.js": "sha256-IwchIH9sgOxb9zXh+RBLyZJmh91qUvIy51otvq68M+s=",
+  "js/screens/entry.js": "sha256-5LyR/56Mvxb/AokILBqr2Y9Xy4tEVl9BM7s9mAIQPAU=",
   "js/screens/export.js": "sha256-+VWdsoO9WAuNG/litUXPMmS5AoD46DYNmzCjJq4AZ/I=",
   "js/screens/frame.js": "sha256-zgm2SZvBMCNHjUpII5r0YwXYbKY2aWdJQItguYjJ1cY=",
   "js/screens/health.js": "sha256-kOtZmFZDDOzdviO9HBwv4T/FodeT6z5PiAkQ24+SDv0=",
@@ -55,7 +55,11 @@ const FILES = {
   "js/words.js": "sha256-u2BJLQKvAvKOYBRqmqLdd2CQv/J7M+qMDfKGECBMOHU=",
   "js/zip.js": "sha256-4Pqrdm5wfOOs/sm0VA5gkTtznxkj2DJE544UX970Ka0=",
   "manifest.webmanifest": "sha256-ChIe/WuorQTOtISmT28m2ZqbzFgxWmaNBWT2eQjowyU=",
-  "vendor/msal-browser-3.27.0.min.js": "sha256-KvQimIigNFFBry6FiGLUNeLmRGpcZWKON5+MBzn/hkE="
+  "vendor/jbig2_nowasm_fallback.js": "sha256-cBUCIzlkh+HM/vfqxh/HgAdK1/zJ6EO3AqijvCMQdJQ=",
+  "vendor/msal-browser-3.27.0.min.js": "sha256-KvQimIigNFFBry6FiGLUNeLmRGpcZWKON5+MBzn/hkE=",
+  "vendor/openjpeg_nowasm_fallback.js": "sha256-KFXxWQ5/16u78gTNE6XAnTDJL+LJMT+3K2Sqdj/otPM=",
+  "vendor/pdf-6.5.438.min.mjs": "sha256-UirSyDvIoAEOfwzGDQiSt3yNK/LJcC3BIogxHZQnD0I=",
+  "vendor/pdf.worker-6.5.438.min.mjs": "sha256-tMg1Pe0NiNLiAJV0op604MP/fpQuzfUe9fcVZqlmfzE="
 };
 
 const address = (path) => new URL(path, self.registration.scope).href;
