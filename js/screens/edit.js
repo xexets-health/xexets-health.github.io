@@ -14,6 +14,7 @@ import { readAll, applyReading, withoutFile, unused } from "./read.js";
 import { StopError } from "../reading.js";
 import { original } from "./original.js";
 import { settle } from "../waiting.js";
+import { samePerson, rememberPatients } from "../tidy.js";
 import { findText, isComputer } from "./texts.js";
 
 const PLACE = { lab: "Lab", measure: null, note: null }, PERSON = { visit: "Doctor", scan: "Doctor", letter: "From", vaccination: "Given by" }, SUGGESTED_TAGS = 8;
@@ -308,7 +309,6 @@ export function editEntry(d, message, { read = false, pick = "" } = {}) {
 }
 
 /** What was found out about the document as a whole. */
-const samePerson = (a, b) => plainWords(a) === plainWords(b), plainWords = (s) => s.split(/\s+/).map(plainName).filter(Boolean).sort().join(" ");
 function reviewNotice(d) {
   const v = d.review, names = v.names || [], before = records().items.patients?.value || [], strange = names.some((n) => !before.some((x) => samePerson(x, n)));
   return el("div", { class: "notice" }, p(v.sure ? "Read from the PDF's own text. Compare it with the original before saving." : "Read from a picture, so a digit can be wrong even where it looks right. Compare each row with its picture, and check the date and the lab too."),
@@ -319,8 +319,7 @@ function reviewNotice(d) {
 function saveChecked(r, draft) {
   const v = draft.review;
   if (draft.from) settle(r, draft); else saveEntry(r, draft, draft.seen);
-  const known = r.items.patients?.value || [], fresh = (v?.names || []).filter((n) => !known.some((x) => samePerson(x, n)));
-  if (fresh.length) putItem(r, { type: "setting", id: "patients", value: [...known, ...fresh] });
+  rememberPatients(r, v?.names);
 }
 
 // ------------------------------------------------------------------ allergies, medications, conditions

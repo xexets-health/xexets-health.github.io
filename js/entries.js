@@ -60,9 +60,9 @@ function dropTexts(r, files) {
 }
 
 // ------------------------------------------------------------------ settings and tags
-const set = (r, id, value, when) => { if (r.items[id]?.value !== value) putItem(r, { ...(r.items[id]?.deleted ? {} : r.items[id]), type: "setting", id, value }, when); };
-export const remember = (r, name, testId, when) => set(r, `name:${plainName(name)}`, testId, when);
-export const pin = (r, testId, on, when) => set(r, `pin:${testId}`, !!on, when);
+export const setSetting = (r, id, value, when) => { if (r.items[id]?.value !== value) putItem(r, { ...(r.items[id]?.deleted ? {} : r.items[id]), type: "setting", id, value }, when); };
+export const remember = (r, name, testId, when) => setSetting(r, `name:${plainName(name)}`, testId, when);
+export const pin = (r, testId, on, when) => setSetting(r, `pin:${testId}`, !!on, when);
 
 const labelKey = (s) => tidy(s).toLocaleLowerCase();
 /** Every tag in use, most used first: [{ label, count }]. */
@@ -137,6 +137,9 @@ function readRow(x, extra) {
   const { parts, ...at } = x.at || {};   // the columns are only for the picture
   return { ...pick(x, ["id", "decimal"]), ...(x.at && { at }), name, raw, unit: tidy(x.unit), range: tidy(x.range), note: tidy(x.note), origin: x.origin || "typed", test: id, own: !id, learn: !!id && found?.id !== id };
 }
+
+/** Why this row can't be saved as it is, or "". */
+export const rowProblem = (x, extra) => { try { readRow(x, extra); return ""; } catch (e) { return e.message; } };
 
 /** draft: the form's fields, with results as rows. Nothing is changed unless everything is valid. */
 export function saveEntry(r, draft, seen = {}, { now = new Date() } = {}) {

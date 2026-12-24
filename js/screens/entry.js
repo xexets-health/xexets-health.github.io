@@ -10,12 +10,14 @@ import { resultRow, openEntry, openTest } from "./rows.js";
 import { editEntry } from "./edit.js";
 import { mac } from "../mac.js";
 import { showLabel } from "./timeline.js";
-import { scanBox, isComputer } from "./texts.js";
+import { scanBox, isComputer, scansItself } from "./texts.js";
+import { tidyOne } from "./tidy.js";
+import { readFiles } from "../tidy.js";
 
 export const size = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1e6).toFixed(1)} MB`);
 
 /** On the Mac, a click opens the document in Quick Look. */
-async function quickLook(f) {
+export async function quickLook(f) {
   const { turn } = guard;
   try { const bytes = await app.keeper.openFile(f); if (turn !== guard.turn) return void bytes.fill(0); await mac.showDocument(bytes, f); } catch (e) { if (turn === guard.turn) say(e.message); }
 }
@@ -63,7 +65,7 @@ export function entryPage(id) {
     el("div", { class: "ends pair" }, el("button", { type: "button", class: "main", onclick: () => editEntry(editable(records(), id)) }, "Edit"),
       sure("Delete", `This deletes the record${list.length ? ` and its ${count(list.length, "result")}` : ""} on all your devices.`, async () => { await app.keeper.save((x) => { deleteEntry(x, id, seen); }); return () => returnTo({ drop: true }); })),
     e.files?.length > 0 && [scanBox(scans.map((file) => ({ file, entry: id }))),
-      canFill(r, e, states) && el("button", { type: "button", class: "second", onclick: () => editEntry(editable(records(), id), null, { read: true }) }, "Fill in values from the PDF"),
+      scansItself() ? readFiles(r, e).length > 0 && ["lab", "measure", "note"].includes(e.kind) && el("button", { type: "button", class: "second", onclick: () => tidyOne(id) }, list.length ? "Compare values with the document" : "Fill in values") : canFill(r, e, states) && el("button", { type: "button", class: "second", onclick: () => editEntry(editable(records(), id), null, { read: true }) }, "Fill in values from the PDF"),
       e.files.map((f) => el("section", { class: "doc" }, el("div", { class: "doc-name" }, el("div", {}, el("h2", {}, f.name), el("span", { class: "hint" }, `${size(f.size)}${said(f)}`)), mac && el("button", { type: "button", class: "plain", "aria-label": `Quick Look ${f.name}`, onclick: () => quickLook(f) }, "Quick Look")), inline(f)))]] };
 }
 

@@ -196,10 +196,11 @@ function patientOf(lines) {
 const PLACE = /laborator|clinic|ospedal|hospital|\bcentro\b|\bcentre\b|studio|casa di cura|irccs|poliambulator|medical/;
 const KINDS = [["letter", /^(dear|gentile|egregi)|cordiali saluti|distinti saluti|yours (sincerely|faithfully)|kind regards/m], ["scan", /risonanza|\brmn?\b|\btac\b|\btc\b|radiografi|ecografi|\brx\b|\bmri\b|x-?ray|ultrasound|\bct scan|mammogra|densitometr/], ["vaccination", /vaccin/], ["visit", /\bvisita\b|\bvisit\b|anamnesi|outpatient/]];
 
+export const kindOfText = (text) => KINDS.find(([, re]) => re.test(plain(text)))?.[0] || "note";
 /** extra: what the user has taught the app, from extras(records). Nothing here is saved. */
 export function suggest(reading, extra, now = new Date()) {
   const pages = reading.pages.map((page) => { const hs = page.lines.flat().map((w) => w.h).sort((a, b) => a - b), h = hs[Math.floor(hs.length / 2)] || 0.012; return page.lines.map((l) => cellsOf(l, h, page)); });
   const lines = pages.flat(), text = pages.map((p) => p.map((cells) => cells.map((c) => c.text).join("  ")).join("\n")).join("\n\n"), { rows, left } = results(reading, extra);
-  const kind = rows.length || left.length ? "lab" : KINDS.find(([, re]) => re.test(plain(text)))?.[0] || "note", [date, is] = dateOf(lines, now, !!(rows.length || left.length)), patient = patientOf(lines);
+  const kind = rows.length || left.length ? "lab" : kindOfText(text), [date, is] = dateOf(lines, now, !!(rows.length || left.length)), patient = patientOf(lines);
   return { kind, date, dateIs: kind === "lab" ? is : "", place: (pages[0] || []).slice(0, 6).flat().find((c) => PLACE.test(plain(c.text)))?.text || "", patient, title: "", rows, left, text, texts: pages.map((p) => p.map((cells) => cells.map((c) => c.text).join("  ")).join("\n")) };
 }

@@ -4,7 +4,7 @@ import { suggest } from "../suggest.js";
 import { combine } from "../waiting.js";
 import { extras } from "../entries.js";
 import { showDate } from "../values.js";
-import { plainName } from "../catalogue.js";
+import { sameResult } from "../tidy.js";
 import { app, records } from "./frame.js";
 
 /** Reads one attachment. -> Reading; the app stays open meanwhile. */
@@ -22,7 +22,6 @@ export async function readAll(files, onProgress, alive) {
 export function unused(id, d) { while (records().items[id] || d.results.some((x) => x.id === id)) id += "x"; return id; }
 
 const isBlank = (x) => ![x.name, x.raw, x.unit, x.range, x.note].some((v) => String(v ?? "").trim());
-const sameResult = (x) => `${x.test || plainName(x.name)}|${String(x.raw).replace(/[\s*]/g, "")}`;
 /** Adds what was read to a form: rows to check, and only the boxes still empty. Nothing typed is changed. -> the suggestion */
 export function applyReading(d, reading) {
   const s = suggest(reading, extras(records())), before = d.review, place = (at) => { const q = reading.pages[at.page - 1]; return { ...at, file: q.file, page: q.page }; };
