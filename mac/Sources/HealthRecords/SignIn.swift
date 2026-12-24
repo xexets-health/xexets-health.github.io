@@ -7,26 +7,27 @@ import Foundation
     private struct Kept: Codable { var refresh: String; let id: String, name: String }
     private static let host = "https://login.microsoftonline.com/consumers/oauth2/v2.0/", bundle = "io.github.xexets-health.mac"
     private static let scheme = "msauth.\(bundle)", redirect = "\(scheme)://auth"
-    private static let scopes = "https://graph.microsoft.com/Files.ReadWrite.AppFolder openid profile offline_access"
+    nonisolated static let folder = "Files.ReadWrite.AppFolder", notes = "Notes.Read"
 
-    private let clientId: String
+    private let clientId: String, scopes: String, lasting: Bool
     private var kept: Kept?, looked = false, access: (token: String, until: Date)?, session: ASWebAuthenticationSession?, renewing: Task<String, Error>?
     weak var window: NSWindow?
-    init(clientId: String) { self.clientId = clientId }
+    /// One permission each. lasting: remembered by this Mac; otherwise it is only in memory, until the app quits.
+    init(clientId: String, for scope: String = folder, lasting: Bool = true) { self.clientId = clientId; self.lasting = lasting; scopes = "https://graph.microsoft.com/\(scope) openid profile offline_access" }
     nonisolated func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { MainActor.assumeIsolated { window ?? ASPresentationAnchor() } }
 
     private func current() -> Kept? {
-        if !looked { looked = true; kept = (try? Secrets.load("signin")).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) } }
+        if !looked, lasting { looked = true; kept = (try? Secrets.load("signin")).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) } }
         return kept
     }
-    private func keep(_ k: Kept) throws { try Secrets.save(JSONEncoder().encode(k), as: "signin", touch: false); kept = k; looked = true }
+    private func keep(_ k: Kept) throws { if lasting { try Secrets.save(JSONEncoder().encode(k), as: "signin", touch: false) }; kept = k; looked = true }
     var account: [String: String]? { current().map { ["id": $0.id, "name": $0.name] } }
 
     func signIn() async throws {
         let url64 = { (d: Data) in d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
         let verifier = url64(try random(32)), state = url64(try random(16))
         var u = URLComponents(string: Self.host + "authorize")!
-        u.queryItems = ["client_id": clientId, "response_type": "code", "redirect_uri": Self.redirect, "scope": Self.scopes, "state": state, "prompt": "select_account",
+        u.queryItems = ["client_id": clientId, "response_type": "code", "redirect_uri": Self.redirect, "scope": scopes, "state": state, "prompt": "select_account",
                         "code_challenge": url64(Data(SHA256.hash(data: Data(verifier.utf8)))), "code_challenge_method": "S256"].map { URLQueryItem(name: $0, value: $1) }
         let back: URL = try await withCheckedThrowingContinuation { answer in
             var waiting = true
@@ -73,13 +74,13 @@ import Foundation
         access = (t, .now + max(0, (r["expires_in"] as? Double ?? 0) - 300)); return t
     }
 
-    func forget() { renewing?.cancel(); renewing = nil; access = nil; kept = nil; looked = true; Secrets.remove("signin") }
+    func forget() { renewing?.cancel(); renewing = nil; access = nil; kept = nil; looked = true; if lasting { Secrets.remove("signin") } }
 
     private func ask(_ fields: [String: String]) async throws -> [String: Any] {
         var safe = CharacterSet.alphanumerics; safe.insert(charactersIn: "-._~")
         var q = URLRequest(url: URL(string: Self.host + "token")!, timeoutInterval: 30); q.httpMethod = "POST"
         q.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        q.httpBody = Data(fields.merging(["client_id": clientId, "scope": Self.scopes]) { a, _ in a }.map { "\($0)=\($1.addingPercentEncoding(withAllowedCharacters: safe)!)" }.joined(separator: "&").utf8)
+        q.httpBody = Data(fields.merging(["client_id": clientId, "scope": scopes]) { a, _ in a }.map { "\($0)=\($1.addingPercentEncoding(withAllowedCharacters: safe)!)" }.joined(separator: "&").utf8)
         let web = URLSession(configuration: .ephemeral); defer { web.finishTasksAndInvalidate() }
         guard let (d, answer) = try? await web.data(for: q), let status = (answer as? HTTPURLResponse)?.statusCode else { throw Refusal("offline") }
         let r = (try? JSONSerialization.jsonObject(with: d) as? [String: Any]) ?? [:]

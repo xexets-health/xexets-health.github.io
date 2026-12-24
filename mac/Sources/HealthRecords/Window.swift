@@ -14,22 +14,23 @@ private final class Pages: WKWebView {
 @MainActor final class Main: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandlerWithReply {
     let window = MainWindow(contentRect: .init(x: 0, y: 0, width: 1180, height: 800), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     let web: WKWebView, home: URL
-    private let look = QuickLook(), scans = Scans(), signIn: SignIn, version: String
+    private let look = QuickLook(), scans = Scans(), signIn: SignIn, notes: OneNote, version: String
     private var turn = 0
 
     init(roots: [URL], home: URL, clientId: String, version: String, store: WKWebsiteDataStore) {
         let files = Files(roots), c = WKWebViewConfiguration()
         c.setURLSchemeHandler(files, forURLScheme: Files.scheme); c.websiteDataStore = store; c.writingToolsBehavior = .none
         c.preferences.inactiveSchedulingPolicy = .none   // scanning and locking go on behind other windows
-        web = Pages(frame: .zero, configuration: c); self.home = home; self.version = version; signIn = SignIn(clientId: clientId)
+        web = Pages(frame: .zero, configuration: c); self.home = home; self.version = version; signIn = SignIn(clientId: clientId); notes = OneNote(clientId: clientId)
         super.init()
         c.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "mac")
         files.onDocument = { [unowned self] in open($0, name: $1, kind: $2, turn: $3) }
         files.onScan = { [unowned self] in await scans.open($0, kind: $1) }
+        files.onNotes = { [unowned self] in await notes.get($0) }
         web.navigationDelegate = self; web.uiDelegate = self; web.allowsMagnification = false; web.allowsLinkPreview = false; web.underPageBackgroundColor = .windowBackgroundColor
         look.tell = { [unowned self] name in Task { await event(name) } }; window.look = look
         window.title = "Health Records"; window.contentView = web; window.delegate = self; window.isReleasedWhenClosed = false; window.isRestorable = false
-        window.contentMinSize = .init(width: 400, height: 520); window.center(); window.setFrameAutosaveName("Main"); signIn.window = window
+        window.contentMinSize = .init(width: 400, height: 520); window.center(); window.setFrameAutosaveName("Main"); signIn.window = window; notes.signIn.window = window
         web.load(URLRequest(url: home)); window.makeKeyAndOrderFront(nil)
     }
 
@@ -55,7 +56,10 @@ private final class Pages: WKWebView {
         case "account": return signIn.account
         case "signIn": try await signIn.signIn()
         case "token": return try await signIn.token(force: q["force"] as? Bool ?? false)
-        case "forget": signIn.forget(); Secrets.remove("touch")
+        case "notesReady": return notes.signIn.account != nil
+        case "notesSignIn": try await notes.signIn.signIn()
+        case "notesForget": notes.signIn.forget()
+        case "forget": signIn.forget(); notes.signIn.forget(); Secrets.remove("touch")
         case "touchCreate":
             let id = try random(16), secret = try random(32)
             try Secrets.save(secret, as: "touch", id: id, touch: true)

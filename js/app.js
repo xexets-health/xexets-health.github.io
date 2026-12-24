@@ -18,6 +18,7 @@ import "./screens/timeline.js";
 import "./screens/tests.js";
 import "./screens/review.js";
 import { size } from "./screens/entry.js";
+import { startImport, canImport, importPage } from "./screens/import.js";
 import { findText, resetTexts, startScanner } from "./screens/texts.js";
 import { CONFIG } from "../config.js";
 
@@ -285,7 +286,7 @@ async function settings() {
   const row = (label, go) => el("li", {}, el("button", { type: "button", onclick: go }, label));
   show({ title: "Settings", tabs: tabs(), tools: tools("settings"), body: [
     el("button", { type: "button", class: "main", onclick: () => keeper.lock() }, "Lock now"),
-    el("ul", { class: "rows" }, row("Tags", tagsPage), row("Your tests and names", myTests), row("Change password", changePasswordScreen), row("Make a new recovery code", newCodeScreen), row("My password was exposed", exposedScreen), row("Export everything", () => exportScreen(settings, userName))),
+    el("ul", { class: "rows" }, row("Tags", tagsPage), row("Your tests and names", myTests), canImport() && row("Import notes", importPage), row("Change password", changePasswordScreen), row("Make a new recovery code", newCodeScreen), row("My password was exposed", exposedScreen), row("Export everything", () => exportScreen(settings, userName))),
     el("h2", {}, "Lab ranges"),
     choice("Sex", [["M", "Male"], ["F", "Female"], ["", "Not given"]], extras(keeper.records).sex, async (v) => { try { await keeper.save((r) => setSetting(r, "sex", v)); say("Saved."); } catch (e) { say(e.message); } }).node,
     el("p", { class: "hint" }, "Some reports give one range for men (uomo) and one for women (donna). The app uses this one."),
@@ -426,7 +427,7 @@ async function run() {
   addEventListener("keydown", (e) => { if (e.repeat && e.key === "Enter" && e.target.tagName !== "TEXTAREA") { e.preventDefault(); e.stopPropagation(); } }, true);
   Object.assign(app, { keeper, device, notices, trouble: troubleScreen, settings });
   if (mac) {
-    startScanner(mac);
+    startScanner(mac); startImport(mac);
     setInterval(() => { if (keeper.unlocked && !keeper.trouble) sync(); }, 120000);   // what the iPhone has added meanwhile
   }
   await startList(local);

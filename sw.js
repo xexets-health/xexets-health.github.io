@@ -1,29 +1,31 @@
 // Keeps one complete copy of the app itself on the device, so it opens without a connection.
 // Records never pass through here, and neither does anything sent to Microsoft.
 // VERSION and FILES are written by scripts/stamp.mjs.
-const VERSION = "records-cb4cb43b6eef";
+const VERSION = "records-63362bd309a5";
 const FILES = {
   "./": "sha256-uTwq8p8l6L4oPRb5YY6UIaI5Qp4hB8d+CqV/NSaCUWo=",
-  "app.css": "sha256-0MLN9JYQkMWlpBShOW1YB7EPh8/WxaePOLZgrJ1ZJcs=",
+  "app.css": "sha256-c9ynGa8Nen8xXHokzltK5w0gyA2q6JTl8H/A5Pd7Z+c=",
   "config.js": "sha256-GM6y6Vqy4lkwJmRilYK5wCjcFp2OSpajrOcrULLjGEY=",
   "icons/icon-180.png": "sha256-wb3yBHw2xcMU2qcyqT5Q/LwMAHKwY17+TjYIngeARq8=",
   "icons/icon-192.png": "sha256-pdFDNrcrU2wQne0nsdJ6nzYoNavYIRGtzCkN444GHXY=",
   "icons/icon-512.png": "sha256-D3j3y5ueuiczp63UT4Y5X6r3tlTa/rv1V7MRcKCH44Y=",
   "js/after-lock.js": "sha256-ONu4gHC3DV0Cigkke0eHhTHCTyLFIprN2e8B7GnOXUE=",
-  "js/app.js": "sha256-NYXs+Rjagkc0OpyzKOsPLYOJyHFvdXQGiMjOdsOrfiY=",
+  "js/app.js": "sha256-SDtZ3DjrAhjmBbdQajrgHGeCTuQ+Ljcvkdl5FLUriuA=",
   "js/catalogue.js": "sha256-+LwOO0NveHNzlSgnzBqlTxL7qrh1vErKZWz5w9l85SE=",
   "js/chart.js": "sha256-XMQlzi+OGixHHjPKGG9zfurqsWjsUu7k4zLS3mrNjTI=",
   "js/crypto.js": "sha256-WRbDJtDbl4KjKO5V1eUFdZsFF2chIuGA9T9LXRCLTpI=",
   "js/entries.js": "sha256-QfDrUYy+fDAXK7/kyAtH6MGC9DkzhlDwjslNQa0imWU=",
   "js/export.js": "sha256-tq4NJVB4YhEZ4sfi0bP0ScQt+VUUN/v12s3zqp0NImI=",
   "js/files.js": "sha256-9tOe0TFTin8PE25PZ/ZdSkRaIHpYY+i8wjwwpLTElew=",
+  "js/importing.js": "sha256-eqW/MM+b4HxshkbL5A/2A+cIcEyxAyzEsJSwqOhggrI=",
   "js/keeper.js": "sha256-AUNSkrTLHHAbLhGh8+SBcjWJw477/sFGvAtYh3VUyds=",
   "js/kept.js": "sha256-azVWARaneEumd5lDQ4bEpvADJ0J1UabIc+OfwKRsjvE=",
   "js/local.js": "sha256-JKsU5m7olJp7ZqbIQ81AFd7GqiAECsMeiRz68WaiDQI=",
-  "js/mac.js": "sha256-thVwiOUt1yKOCCS9uDoeJ/CILYaCA/mtBygwAq8gnAw=",
+  "js/mac.js": "sha256-+KfEnLbpFAQ9kug8t0Qk++xqaHEwvg8T9+Oe8QrGP0I=",
   "js/mytests.js": "sha256-yHSFNi0uvpGqD5kcm8dLJjEgHOrwnL+TZKQ0Q6l+OQ0=",
   "js/ocr-worker.js": "sha256-TV/wdNmW/TgI1bdVZ1mnTzaknnVxJ4/0pu3wed7LHs8=",
   "js/onedrive.js": "sha256-IZY2P3cYQ2ADWHWu/SmjkZ/5aYym1e3hwgG+YQBDBwo=",
+  "js/onenote.js": "sha256-ol8ScslA9+x9A8n8tocS8K/7qaJ08pLxuCAB/Yx6gh4=",
   "js/pages.js": "sha256-Gx4wQbvAfI1uEBsc0BQQTvI7Rz5Pr5CGPiAMP9d5NG8=",
   "js/passkey.js": "sha256-KewEPY1ygBZkeDW0MMrRHmSZ/VgUQIiX+VUfJf5HD2I=",
   "js/reading.js": "sha256-Rdyu9rENFee9T0AcGcjUfro/0mKrxE8troOT5VdhGro=",
@@ -35,6 +37,7 @@ const FILES = {
   "js/screens/export.js": "sha256-+VWdsoO9WAuNG/litUXPMmS5AoD46DYNmzCjJq4AZ/I=",
   "js/screens/frame.js": "sha256-tnUpnPDLjIYD9mozzvBmS4wqcOJZhDi6/DybV7exJk4=",
   "js/screens/health.js": "sha256-kOtZmFZDDOzdviO9HBwv4T/FodeT6z5PiAkQ24+SDv0=",
+  "js/screens/import.js": "sha256-cgLHiYNr/9qoIdkwP1CqA0ZwwcpOqjLu7KGvoj160os=",
   "js/screens/mytests.js": "sha256-Z2tthOnYusJWJdN0Rka97zCQoKuVxwk7caGi5MeteC8=",
   "js/screens/original.js": "sha256-xpXW/i6bgmvVZc5001gYyx6HrjQpxjcGoL+D8fVAN+A=",
   "js/screens/overview.js": "sha256-oSPRaCyuChEMjnR4QOVcW/aowgkdEz3juHhqUr30PYY=",

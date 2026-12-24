@@ -58,6 +58,12 @@ export function connect(call, { fetch = (...a) => globalThis.fetch(...a), reload
           page: async (n) => { try { return JSON.parse(await call({ do: "scanPage", id, n })); } catch { throw new ReadError("This page couldn't be scanned this time.", true); } } };
       },
     },
+    /** The sign-in for importing from OneNote: read-only, apart from the other one, and forgotten when the app quits. */
+    notes: {
+      ready: async () => !!await call({ do: "notesReady" }).catch(() => false),
+      async signIn() { try { await call({ do: "notesSignIn" }); } catch (e) { throw new Error(why(e) === "offline" ? "Couldn't reach Microsoft sign-in. Check your connection." : "Signing in didn't finish. Try again."); } },
+      forget: () => call({ do: "notesForget" }).catch(() => {}),
+    },
     /** Keeps the Mac from slowing the app down while it is behind other windows. */
     scanning: (on) => { call({ do: "scanning", on }).catch(() => {}); },
     print: () => call({ do: "print" }).catch(() => {}),

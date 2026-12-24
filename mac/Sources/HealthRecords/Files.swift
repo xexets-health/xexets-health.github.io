@@ -7,6 +7,7 @@ import WebKit
     private let known: [String: URL]
     var onDocument: (Data, String, String, Int) -> Bool = { _, _, _, _ in false }
     var onScan: (Data, String) async -> Data? = { _, _ in nil }
+    var onNotes: (String) async -> (status: Int, wait: String, body: Data) = { _ in (404, "", Data()) }
     private var waiting = Set<ObjectIdentifier>()
 
     /// roots: folders whose files may be served. The list is made once, so no address can lead anywhere else.
@@ -25,8 +26,8 @@ import WebKit
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         let q = task.request, path = q.url?.path ?? ""
-        func answer(_ status: Int, _ type: String, _ d: Data) {
-            task.didReceive(HTTPURLResponse(url: q.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"])!)
+        func answer(_ status: Int, _ type: String, _ d: Data, _ more: [String: String] = [:]) {
+            task.didReceive(HTTPURLResponse(url: q.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"].merging(more) { a, _ in a })!)
             task.didReceive(d); task.didFinish()
         }
         if path == "/mac/document", q.httpMethod == "POST" {
@@ -37,6 +38,11 @@ import WebKit
         if path == "/mac/scan", q.httpMethod == "POST" {
             let me = ObjectIdentifier(task); waiting.insert(me)
             Task { let r = await onScan(q.httpBody ?? Data(), q.value(forHTTPHeaderField: "X-Kind") ?? ""); if waiting.remove(me) != nil { answer(r == nil ? 422 : 200, "application/json", r ?? Data()) } }
+            return
+        }
+        if path == "/mac/onenote", q.httpMethod == "GET" {
+            let me = ObjectIdentifier(task); waiting.insert(me)
+            Task { let r = await onNotes(q.value(forHTTPHeaderField: "X-Path")?.removingPercentEncoding ?? ""); if waiting.remove(me) != nil { answer(r.status, "application/octet-stream", r.body, ["Retry-After": r.wait]) } }
             return
         }
         guard q.httpMethod == "GET", let f = known[path], let d = try? Data(contentsOf: f) else { return answer(404, "text/plain", Data()) }

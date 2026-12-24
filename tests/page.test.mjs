@@ -7,7 +7,9 @@ const root = new URL("../", import.meta.url), read = (p) => readFileSync(new URL
 const html = read("index.html"), scripts = readdirSync(new URL("js", root), { recursive: true }).filter((f) => f.endsWith(".js"));
 
 test("nothing can turn record text into page code", () => {
-  for (const f of scripts) assert.doesNotMatch(read(`js/${f}`), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|srcdoc|DOMParser|createContextualFragment/, f);
+  // OneNote's pages are HTML. One file takes the words out of them, in a document of their own, and may not touch the page.
+  const reader = read("js/onenote.js"); assert.equal(reader.match(/DOMParser/g).length, 1); assert.doesNotMatch(reader, /append|replaceChildren|replaceWith|insertBefore|importNode|adoptNode|createElement|\bdocument\.|globalThis\.document|^import /m);
+  for (const f of scripts) assert.doesNotMatch(f === "onenote.js" ? reader.replace("DOMParser", "") : read(`js/${f}`), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function|srcdoc|DOMParser|createContextualFragment/, f);
 });
 
 test("the policy allows only this app and the three Microsoft addresses", () => {
