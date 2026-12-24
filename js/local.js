@@ -5,7 +5,7 @@ export function memoryLocal() {
   const m = new Map();
   return {
     get: async (k) => structuredClone(m.get(k)), set: async (k, v) => { m.set(k, structuredClone(v)); },
-    remove: async (k) => { m.delete(k); }, clear: async () => { m.clear(); }, values: () => [...m.values()],
+    remove: async (k) => { m.delete(k); }, keys: async () => [...m.keys()], clear: async () => { m.clear(); }, values: () => [...m.values()],
   };
 }
 
@@ -33,7 +33,7 @@ export async function openLocal({ name = "health-records" } = {}) {
   navigator.storage?.persist?.().catch(() => {});   // ask the browser not to clear it when space is short
   return {
     get: (k) => read((s) => s.get(k)), set: (k, v) => write((s) => s.put(v, k)),
-    remove: (k) => write((s) => s.delete(k)), clear: () => write((s) => s.clear()),
+    remove: (k) => write((s) => s.delete(k)), keys: () => read((s) => s.getAllKeys()), clear: () => write((s) => s.clear()),
   };
 }
 

@@ -16,6 +16,7 @@ import "./screens/overview.js";
 import "./screens/timeline.js";
 import "./screens/tests.js";
 import "./screens/review.js";
+import { size } from "./screens/entry.js";
 import { findText, resetTexts, startScanner } from "./screens/texts.js";
 import { CONFIG } from "../config.js";
 
@@ -172,7 +173,7 @@ async function opened() {
   if (keeper.trouble) return troubleScreen();
   keeper.finishingReset.then(refresh);
   await resume();
-  findText();
+  findText().then(() => keeper.fillKept());
 }
 
 /** Back to an unfinished form if there is one, otherwise Overview. */
@@ -201,7 +202,7 @@ async function sync() {
   if (!keeper.unlocked) return;
   try { await keeper.sync(); } catch { if (keeper.trouble && !isOpen()) return troubleScreen(); }
   refresh();
-  if (keeper.unlocked && !keeper.trouble) findText();
+  if (keeper.unlocked && !keeper.trouble) findText().then(() => keeper.fillKept());
 }
 async function goSignIn() { await keeper.saveDraft(); await signin.signIn(); }
 
@@ -273,12 +274,26 @@ async function settings() {
     canTouch && !here && el("button", { type: "button", class: "second", onclick: touchScreen }, `Use ${TOUCH}`),
     el("h2", {}, "This device"),
     mac && p(`Health Records for Mac, version ${mac.version}.`),
+    keeper.kept && keptLine(),
     p(signin.username ? `Signed in to OneDrive as ${signin.username}.` : "Signed in to OneDrive."),
     sure("Remove my data from this device", `This removes the copy kept on this ${device} and signs you out. ${keeper.unsent ? "Changes that haven't reached OneDrive will be lost." : "Your records stay in OneDrive."}${keeper.archived ? " The records locked with an earlier password will be lost." : ""}`,
       async () => {
         leaving = true;
         try { await keeper.forgetDevice(); await signin.signOut(); } catch { leaving = false; await boot(); }
       })] });
+}
+
+/** Documents kept on this iPhone, and the switch. It counts up while they are being downloaded. */
+function keptLine() {
+  const k = keeper.kept, text = el("span", { class: "hint", role: "status" }), box = el("input", { type: "checkbox", onchange: async () => { await k.turn(box.checked); keeper.fillKept(); } });
+  const node = el("div", { class: "kept" }, text, el("label", {}, box, " Keep documents here, so they open without a signal"));
+  const draw = async () => {
+    if (!keeper.unlocked) return;
+    const s = await k.status(); box.checked = s.on;
+    text.textContent = !s.on ? "Documents are fetched from OneDrive each time." : `${count(s.count, "document")} kept on this ${device}, ${size(s.bytes)}.${s.count >= s.of ? "" : s.full ? ` There's no room for the ${s.of - s.count} oldest; they're fetched from OneDrive.` : ` ${s.of - s.count} still to download.`}`;
+  };
+  k.onChange = () => (node.isConnected ? draw() : undefined); draw();
+  return node;
 }
 
 function changePasswordScreen() {
@@ -370,15 +385,16 @@ async function run() {
     if (!leaving) boot().catch(cantStart);
   } };
   await mac?.start();
+  const keep = ["iPhone", "iPad"].includes(device) ? {} : null;   // a computer is rarely without a connection
   if (LOCAL && new URLSearchParams(location.search).has("demo")) {
-    ({ keeper, signin, local } = await (await import("../tests/demo.mjs")).demo(events, new URLSearchParams(location.search).get("demo")));
+    ({ keeper, signin, local } = await (await import("../tests/demo.mjs")).demo({ ...events, keep }, new URLSearchParams(location.search).get("demo")));
     canTouch = true;
   } else {
     if (!mac) navigator.serviceWorker?.register("sw.js").catch(() => {});   // without it, the app only needs a connection to open
     if (!await onlyTab()) return show({ title: "Already open in another tab", locked: true, body: [p("The app runs in one tab at a time, so that two copies can't overwrite each other's changes. Use the other tab, or close it and try again."), action("Try again", run, "main")] });
     local = await openLocal();
     signin = mac ? mac.signIn : createSignIn({ clientId: CONFIG.clientId, redirectUri: new URL("./", location.href).href.split(/[?#]/)[0] });
-    keeper = new Keeper({ drive: new OneDrive({ getToken: signin.getToken }), local, ...(mac && { passkeys: mac.passkeys }), ...events });
+    keeper = new Keeper({ drive: new OneDrive({ getToken: signin.getToken }), local, ...(mac && { passkeys: mac.passkeys }), keep, ...events });
     canTouch = mac ? mac.canTouch : !!await globalThis.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable?.().catch(() => false);
   }
   guard.allows = (locked) => locked !== keeper.unlocked;   // lock screens only while locked, the rest only while unlocked

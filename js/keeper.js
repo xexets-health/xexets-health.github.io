@@ -5,10 +5,11 @@ import { open, randomBytes, sealedWith, VaultError } from "./crypto.js";
 import { RecordStore, setUpVault, hasLeftovers, putAside, mergeRecords, startedFrom, emptyRecords, putItem } from "./records.js";
 import { ConflictError } from "./onedrive.js";
 import { drafts } from "./local.js";
-import { sendFile, sendReading, fetchFile, relockFiles, removeFiles, filesIn } from "./files.js";
+import { sendFile, sendReading, fetchFile, openBlob, relockFiles, removeFiles, filesIn } from "./files.js";
 import { draftAsNote } from "./entries.js";
 import { Session } from "./session.js";
 import { AfterLock } from "./after-lock.js";
+import { Kept } from "./kept.js";
 import { createPasskey, getPrf } from "./passkey.js";
 
 const VAULT = "vault.json", DRAFT = "note";
@@ -48,9 +49,11 @@ export class Keeper {
   #turn = 0; #pending = null; #pendingPasskey = null; #refreshing = Promise.resolve(); #closing = Promise.resolve(); #olds = [];
   #vaultProblem = null; #opening = false; #fresh = false; #keepDraft = true;
 
-  constructor({ drive, local, passkeys = { create: createPasskey, get: getPrf }, refreshWait = 1500, session = {}, onLocked = () => {}, onStandIn = () => {}, now = Date.now }) {
+  constructor({ drive, local, passkeys = { create: createPasskey, get: getPrf }, refreshWait = 1500, session = {}, onLocked = () => {}, onStandIn = () => {}, keep = null, now = Date.now }) {
     Object.assign(this, { drive, local, passkeys, refreshWait, now, onStandIn });
-    this.session = new Session({ ...session, onLock: () => { this.#handOver(); return this.#keepDraft ? this.saveDraft() : null; }, onLocked: () => { this.#forget(); onLocked(); } });
+    /** Copies of the documents on this device, only where asked for. */
+    this.kept = keep && new Kept({ drive, local, records: () => this.records, keyIds: () => (this.vault ? [this.vault.keyId, ...this.vault.previous.map((x) => x.keyId)] : []), ...keep });
+    this.session = new Session({ ...session, onLock: () => { this.kept?.stop(); this.#handOver(); return this.#keepDraft ? this.saveDraft() : null; }, onLocked: () => { this.#forget(); onLocked(); } });
   }
 
   get unlocked() { return this.session.unlocked; }
@@ -203,17 +206,23 @@ export class Keeper {
     this.#need();
     const turn = this.#turn, master = this.session.master.slice();
     try {
-      const f = await sendFile(this.drive, master, file, onProgress);
+      const f = await sendFile(this.drive, master, file, onProgress, async (x, blob) => { if (turn === this.#turn) await this.kept?.put(x, blob); });
       if (turn !== this.#turn) throw new KeeperError("locked");
       return f;
     } finally { master.fill(0); }
   }
   async openFile(f) {
     this.#need();
-    const turn = this.#turn, bytes = await fetchFile(this.drive, [this.session.master, ...this.#olds], f);
+    const turn = this.#turn, keys = [this.session.master, ...this.#olds], copy = f.kind && await this.kept?.get(f.id);
+    let bytes = copy ? await openBlob(keys, f.id, copy) : null;
+    if (turn !== this.#turn) { bytes?.fill(0); throw new KeeperError("locked"); }
+    if (copy && !bytes) await this.kept.remove(f.id);   // damaged: OneDrive has the real one
+    bytes ??= await fetchFile(this.drive, keys, f, async (blob) => { if (f.kind && turn === this.#turn) await this.kept?.put(f, blob); });
     if (turn !== this.#turn) { bytes.fill(0); throw new KeeperError("locked"); }
     return bytes;
   }
+  /** Brings the copies on this device up to date, as long as the records are open. */
+  async fillKept() { if (this.kept && this.unlocked && !this.trouble && this.records) await this.kept.fill(); }
   async saveReading(reading) {
     this.#need();
     const turn = this.#turn, master = this.session.master.slice();
@@ -354,7 +363,7 @@ export class Keeper {
 
   /** Leaves OneDrive alone. */
   async forgetDevice() {
-    this.#keepDraft = false;
+    this.#keepDraft = false; this.kept?.stop();
     try { await this.lock(); await Promise.all([this.#closing, this.#after?.close()]); await this.local.clear(); } finally { this.#keepDraft = true; }
     this.vault = null; this.#archives = [];
   }

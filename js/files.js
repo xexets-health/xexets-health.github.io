@@ -17,15 +17,16 @@ export function fileKind(b) {
 }
 
 /** Encrypts and sends a file. The entry may mention it only once this has returned. */
-export async function sendFile(drive, master, { name, bytes }, onProgress = () => {}) {
+export async function sendFile(drive, master, { name, bytes }, onProgress = () => {}, onSent = async () => {}) {
   if (!bytes.length) throw new FileError(`“${name}” is empty.`);
   if (bytes.length > LIMIT) throw new FileError(`“${name}” is larger than 100 MB.`);
   const kind = fileKind(bytes), size = bytes.length;
   if (!kind) throw new FileError(`“${name}” isn't a PDF, JPG, PNG or HEIC file.`);
   const id = [...randomBytes(16)].map((b) => b.toString(16).padStart(2, "0")).join(""), blob = await seal(master, FOLDER, id, bytes);
   if (blob.length <= ONE_GO) await drive.write(path(id), blob); else await drive.uploadLarge(path(id), blob, (sent) => onProgress(sent / blob.length));
-  onProgress(1);
-  return { id, name: String(name).slice(0, 200), kind, size };
+  const f = { id, name: String(name).slice(0, 200), kind, size };
+  await onSent(f, blob); onProgress(1);
+  return f;
 }
 
 /** What was read in a document. Kept like an attachment, so tidying, resets and archives treat it the same. */
@@ -36,11 +37,17 @@ export async function sendReading(drive, master, reading) {
   return { id, size: bytes.length };
 }
 
+/** The encrypted file as it is in OneDrive, or null. */
+export const blobOf = async (drive, id) => (await drive.read(path(id)))?.bytes || null;
+/** -> the contents, or null when none of the keys opens it or it is damaged. */
+export async function openBlob(keys, id, blob) { for (const k of keys) try { return await open(k, FOLDER, id, blob); } catch { /* the next one */ } return null; }
+
 /** keys: the current one first. During a reset, a file may still use the one before. */
-export async function fetchFile(drive, keys, { id, name }) {
-  const f = await drive.read(path(id));
-  if (!f) throw new FileError(`“${name}” is missing from OneDrive. Look in OneDrive's recycle bin for a file called ${id}.bin.`, "missing");
-  for (const k of keys) try { return await open(k, FOLDER, id, f.bytes); } catch { /* the next one */ }
+export async function fetchFile(drive, keys, { id, name }, onBlob = async () => {}) {
+  const blob = await blobOf(drive, id);
+  if (!blob) throw new FileError(`“${name}” is missing from OneDrive. Look in OneDrive's recycle bin for a file called ${id}.bin.`, "missing");
+  const bytes = await openBlob(keys, id, blob);
+  if (bytes) { await onBlob(blob); return bytes; }
   throw new FileError(`“${name}” can't be opened. The file in OneDrive is damaged or uses a different key.`, "damaged");
 }
 
