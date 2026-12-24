@@ -1,12 +1,12 @@
 /* The app is the folder from its icon: closed on teal while locked, open with mint tabs when unlocked. */
 :root {
   --teal: #0a5c50; --mint: #93efc8; --ink: #0b2c33; --soft: #48656a; --sheet: #fff; --ground: #d5ebe4; --line: #c3dad3;
-  --act: var(--teal); --on-act: #fff; --tab: #b4dccf; --tab-ink: #0b2c33; --warn: #fff0cf; --warn-ink: #573a00; --bad: #a3231c; --field: #f3faf7;
+  --act: var(--teal); --on-act: #fff; --tab: #b4dccf; --tab-ink: #0b2c33; --warn: #fff0cf; --warn-ink: #573a00; --bad: #a3231c; --field: #f3faf7; --pick: 28%;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root { --ink: #e4f4ee; --soft: #a3c1ba; --sheet: #0e302d; --ground: #051b1a; --line: #2a524d; --act: #93efc8; --on-act: #06302a;
-    --tab: #1b4a45; --tab-ink: #e4f4ee; --warn: #4a3608; --warn-ink: #ffe6ad; --bad: #ffa79e; --field: #0a2624; }
+    --tab: #1b4a45; --tab-ink: #e4f4ee; --warn: #4a3608; --warn-ink: #ffe6ad; --bad: #ffa79e; --field: #0a2624; --pick: 15%; }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none; }
@@ -211,7 +211,7 @@ li + li { margin-top: 0; }
   .ends.pair { grid-template-columns: repeat(2, 12rem); }
 }
 /* tidy up: the document, and beside it what was found */
-.tidy { display: grid; gap: 1.5rem; } .right { min-width: 0; } .side [aria-current=true] { padding-inline: .85rem; background: var(--field); box-shadow: inset .25rem 0 0 var(--act); }
+.tidy { display: grid; gap: 1.5rem; } .right { min-width: 0; } .side [aria-current=true] { padding-inline: .85rem; background: color-mix(in srgb, var(--mint) var(--pick), var(--sheet)); box-shadow: inset .25rem 0 0 var(--act); }
 .beside { position: relative; overflow: auto; max-height: 60vh; border-radius: .6rem; background: var(--field); } .beside .pages { margin: 0; } .beside > p { margin: 1rem; }
 .mark { position: absolute; border: 2px solid #c25e00; border-radius: .35rem; background: rgb(255 170 0 / .18); pointer-events: none; }
 .save { display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem; } .save button { width: auto; min-width: 12rem; }

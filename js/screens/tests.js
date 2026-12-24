@@ -43,7 +43,7 @@ export function testPage(id) {
     part.append(...inner(main).filter(Boolean));
     const pick = names.size > 1 && main.points.length > 0 && choice("Unit", [...names], readUnit(chosen), (u) => { unit = names.get(u); const s = trends(records(), id, unit)[0]; part.replaceChildren(...inner(s).filter(Boolean)); });
     if (pick) pick.input.value = readUnit(chosen);
-    return { title: test?.name || main.points.at(-1)?.name || other[0]?.name, body: [
+    return { title: test?.name || main.points.at(-1)?.name || other[0]?.name, of: id, body: [
       el("div", { class: "bar" }, pick?.node, action(pinned ? "Unpin" : "Pin to Overview", () => change((x) => { pin(x, id, !pinned); }), "second small"), test?.id.startsWith("test:") && el("button", { type: "button", class: "second small", onclick: () => editTest(id, returnTo) }, "Edit this test")), part,
       other.length > 0 && [el("h2", {}, main.points.length ? "Results without a number" : count(other.length, "result")), table(other, "")],
       apart.map((s) => [el("h2", {}, s.unit ? `In ${s.unit}` : "Without a unit"), p("These can't be converted, so they are shown apart."), inner(s)])] };

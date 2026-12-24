@@ -2,7 +2,7 @@
 import { el, p, field, choice } from "../ui.js";
 import { KINDS, HEALTH, entries, labels } from "../entries.js";
 import { timeline, search, years, places } from "../views.js";
-import { sections, records, visit, goTo } from "./frame.js";
+import { sections, records, visit, goTo, markOpen } from "./frame.js";
 import { entryRow, openTest } from "./rows.js";
 import { healthPage } from "./health.js";
 import { entryPage } from "./entry.js";
@@ -32,7 +32,7 @@ function pane() {
     if (active() !== wasActive) { wasActive = active(); draw(); }
     const found = timeline(r, filter);
     list.replaceChildren(...(found.length ? found.flatMap((y) => [el("h2", {}, y.year), el("ul", { class: "rows entries" }, y.entries.map(entryRow))])
-      : [active() ? p("Nothing matches these filters.") : p("Nothing is recorded yet. Use Add to write the first record.")]), ...(filter.text.trim() ? [unscannedNote()].filter(Boolean) : []));
+      : [active() ? p("Nothing matches these filters.") : p("Nothing is recorded yet. Use Add to write the first record.")]), ...(filter.text.trim() ? [unscannedNote()].filter(Boolean) : [])); markOpen();
   }
   draw(); results();
   const newest = timeline(r, filter)[0]?.entries[0].entry.id;

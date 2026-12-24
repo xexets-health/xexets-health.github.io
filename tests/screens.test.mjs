@@ -70,6 +70,12 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
       const r = await js("go('Timeline'); scrollTo(0,260); await w(50); const y=scrollY; go('Tetanus'); const a=[h(), scrollY, !!document.querySelector('.side')]; go('Back'); return [y>100, a, h(), Math.abs(scrollY-y)<2]");
       assert.deepEqual(r, [true, ["Tetanus", 0, false], "Timeline", true]);
     }),
+    t.test("the list shows which record or test is open, also while searching and after coming back", async (t) => {
+      const js = await page(t); await js.size(1300, 850);
+      const r = await js("const on=()=>[...new Set([...document.querySelectorAll('.side [aria-current=true]')].map(x=>x.querySelector('.title').textContent))], n=()=>document.querySelectorAll('.side .entries [aria-current=true]').length; go('Timeline'); const o=[on().join()===h()&&n()===1]; go('Tetanus'); o.push(on(), n()); fill('Search','tet'); await w(50); o.push(on()); fill('Search',''); await w(50); o.push(on()); const {refresh}=await import('/js/screens/frame.js'); document.activeElement.blur(); refresh({force:true}); o.push(on()); go('Tests'); o.push(on().join()===h()); const b2=[...document.querySelectorAll('.side li button')].at(-1); b2.click(); o.push(on().join()===h()&&on().length===1); go('Timeline'); o.push(on().join()===h()); go('Blood test, Lab'); const rec1=h(); document.querySelector('.sheet .results button').click(); o.push(h()!==rec1&&on().join()===rec1); return o");
+      assert.deepEqual(r, [true, ["Tetanus"], 1, ["Tetanus"], ["Tetanus"], ["Tetanus"], true, true, true, true]);
+      await js.size(390); assert.equal(await js("go('Timeline'); return document.querySelectorAll('.sheet .entries [aria-current]').length"), 0);
+    }),
     t.test("on a wide window, the list stays beside the open record, and narrowing it keeps the record", async (t) => {
       const js = await page(t); await js.size(1200); assert.equal(await js("await w(200); go('Overview'); return h()"), "Blood test, Laboratorio Aurora"); await js("go('Timeline'); go('Knee ultrasound')");
       assert.deepEqual(await js("const s=document.querySelector('.side'); return [h(), s.innerText.includes('Tetanus'), s.getBoundingClientRect().right<=document.querySelector('.sheet').getBoundingClientRect().left]"), ["Knee ultrasound", true, true]);

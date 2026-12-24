@@ -50,6 +50,13 @@ export const formPage = (title, body, side = null) => { live = false; show({ tit
 
 const state = () => { const { keeper: k } = app; return JSON.stringify([k.records?.revision, k.records?.tags?.at(-1), k.unsent, k.problem, k.source, k.vault?.previous.length, k.resetProblem, !!k.archived, !!k.store?.backupProblem, k.trouble?.code]); };
 
+let opened = [];
+/** Marks the row of the open page in the list beside it, or of the page it was opened from. Also after the list was filtered. */
+export function markOpen() {
+  const rows = [...document.querySelectorAll(".side [data-of]")], id = opened.findLast((x) => rows.some((b) => b.dataset.of === x));
+  for (const b of rows) if (b.dataset.of === id) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+}
+
 function paint({ top = 0, quiet = false } = {}) {
   if (!app.keeper.unlocked) return;
   if (app.keeper.trouble) return app.trouble();
@@ -59,7 +66,7 @@ function paint({ top = 0, quiet = false } = {}) {
   const backTo = at && (!wide || trail.length > 1) && back("Back", goBack);
   const own = open || (wide ? shown.first?.() || { title: shown.title, body: p("Choose something from the list to see it here.") } : shown);
   show({ title: own.title, tabs: tabs(), tools: tools(open?.at), top, quiet, up: backTo, body: own.body, full: !wide && !!at && roomy() && section !== "add", divider: wide ? divider() : null, side: wide ? el("div", { onclick: () => { fromSide = false; } }, shown.body) : null });
-  drawn = guard.shown;
+  drawn = guard.shown; if (at) at.of = open.of; opened = [...trail.map((x) => x.of), own.of].filter(Boolean); markOpen();
   const side = document.querySelector(".side");
   if (side) { side.dataset.of = section; side.scrollTop = sideTop; side.addEventListener("click", () => { fromSide = true; }, true); }
 }
@@ -83,6 +90,6 @@ export function refresh({ force = false } = {}) {
   paint({ top: spot(), quiet: true });
 }
 /** After locking nothing about the records may stay in memory here either. */
-export function reset() { section = "overview"; trail = []; live = false; seen = ""; fromSide = false; for (const k of Object.keys(listTop)) delete listTop[k]; for (const s of Object.values(sections)) s.reset?.(); }
+export function reset() { section = "overview"; trail = []; opened = []; live = false; seen = ""; fromSide = false; for (const k of Object.keys(listTop)) delete listTop[k]; for (const s of Object.values(sections)) s.reset?.(); }
 /** Runs a change, then draws the page again in place. */
 export async function change(work) { const { turn, shown } = guard; await app.keeper.save(work); if (turn !== guard.turn) return; if (shown !== guard.shown) refresh(); else paint({ top: spot(), quiet: true }); }
