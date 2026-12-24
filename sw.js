@@ -1,7 +1,7 @@
 // Keeps one complete copy of the app itself on the device, so it opens without a connection.
 // Records never pass through here, and neither does anything sent to Microsoft.
 // VERSION and FILES are written by scripts/stamp.mjs.
-const VERSION = "records-63362bd309a5";
+const VERSION = "records-19a8d95fc515";
 const FILES = {
   "./": "sha256-uTwq8p8l6L4oPRb5YY6UIaI5Qp4hB8d+CqV/NSaCUWo=",
   "app.css": "sha256-c9ynGa8Nen8xXHokzltK5w0gyA2q6JTl8H/A5Pd7Z+c=",
@@ -25,7 +25,7 @@ const FILES = {
   "js/mytests.js": "sha256-yHSFNi0uvpGqD5kcm8dLJjEgHOrwnL+TZKQ0Q6l+OQ0=",
   "js/ocr-worker.js": "sha256-TV/wdNmW/TgI1bdVZ1mnTzaknnVxJ4/0pu3wed7LHs8=",
   "js/onedrive.js": "sha256-IZY2P3cYQ2ADWHWu/SmjkZ/5aYym1e3hwgG+YQBDBwo=",
-  "js/onenote.js": "sha256-ol8ScslA9+x9A8n8tocS8K/7qaJ08pLxuCAB/Yx6gh4=",
+  "js/onenote.js": "sha256-Neb6eGGi1Nw9EwG7EshD4w5gdqMk2Kc0LO2oTFLBQUk=",
   "js/pages.js": "sha256-Gx4wQbvAfI1uEBsc0BQQTvI7Rz5Pr5CGPiAMP9d5NG8=",
   "js/passkey.js": "sha256-KewEPY1ygBZkeDW0MMrRHmSZ/VgUQIiX+VUfJf5HD2I=",
   "js/reading.js": "sha256-Rdyu9rENFee9T0AcGcjUfro/0mKrxE8troOT5VdhGro=",
@@ -37,7 +37,7 @@ const FILES = {
   "js/screens/export.js": "sha256-+VWdsoO9WAuNG/litUXPMmS5AoD46DYNmzCjJq4AZ/I=",
   "js/screens/frame.js": "sha256-tnUpnPDLjIYD9mozzvBmS4wqcOJZhDi6/DybV7exJk4=",
   "js/screens/health.js": "sha256-kOtZmFZDDOzdviO9HBwv4T/FodeT6z5PiAkQ24+SDv0=",
-  "js/screens/import.js": "sha256-cgLHiYNr/9qoIdkwP1CqA0ZwwcpOqjLu7KGvoj160os=",
+  "js/screens/import.js": "sha256-4AYuVuIzkcPZ0/xF8sBNr8FJm16oJ+ySiK5ZCVL924c=",
   "js/screens/mytests.js": "sha256-Z2tthOnYusJWJdN0Rka97zCQoKuVxwk7caGi5MeteC8=",
   "js/screens/original.js": "sha256-xpXW/i6bgmvVZc5001gYyx6HrjQpxjcGoL+D8fVAN+A=",
   "js/screens/overview.js": "sha256-oSPRaCyuChEMjnR4QOVcW/aowgkdEz3juHhqUr30PYY=",

@@ -34,7 +34,8 @@ test("every page of every section, also in nested groups, however many answers i
     "/me/onenote/sectionGroups/g1/sections?$top=100&$select=id,displayName": { value: [{ id: "s2", displayName: "2019" }] }, "/me/onenote/sectionGroups/g1/sectionGroups?$top=100&$select=id,displayName": { value: [{ id: "g2", displayName: "Più vecchi" }] }, "/me/onenote/sectionGroups/g2/sections?$top=100&$select=id,displayName": { value: [{ id: "s3", displayName: "2009" }] }, "/me/onenote/sectionGroups/g2/sectionGroups?$top=100&$select=id,displayName": { value: [] },
     "/me/onenote/sections/s1/pages?$top=100&$select=id,title,createdDateTime": { value: [{ id: "p1", title: "Uno", createdDateTime: "2020-01-01T00:00:00Z" }], "@odata.nextLink": `${G}/next?x=1` }, "/next?x=1": { value: [{ id: "p2", title: null, createdDateTime: "2020-01-02T00:00:00Z" }] } };
   let busy = 2; const waits = [], n = oneNote({ fetch: async (_, o) => { const path = decodeURIComponent(o.headers["X-Path"]); if (busy-- > 0) return reply(429, {}, { "retry-after": "40" }); assert.ok(say[path], path); return reply(200, say[path]); }, wait: async (s) => { waits.push(s); } });
-  assert.deepEqual(await n.notebooks(), [{ id: "n1", name: "Salute", sections: [{ id: "s1", name: "Esami" }, { id: "s2", name: "2019", group: "Vecchi" }, { id: "s3", name: "2009", group: "Vecchi / Più vecchi" }] }]);
+  assert.deepEqual(await n.notebooks(), [{ id: "n1", name: "Salute" }]);
+  assert.deepEqual(await n.sections("n1"), [{ id: "s1", name: "Esami" }, { id: "s2", name: "2019", group: "Vecchi" }, { id: "s3", name: "2009", group: "Vecchi / Più vecchi" }]);
   assert.deepEqual(waits, [40, 40]); assert.deepEqual((await n.pages("s1")).map((p) => [p.id, p.title]), [["p1", "Uno"], ["p2", ""]]);
 });
 test("a lost sign-in, no connection and a missing page are told apart", async () => {

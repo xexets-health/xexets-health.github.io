@@ -21,13 +21,14 @@ export function oneNote({ fetch = (...a) => globalThis.fetch(...a), halt = () =>
   }
   async function all(url) { const out = []; while (url) { const d = await (await get(url)).json(); out.push(...d.value || []); url = d["@odata.nextLink"]; } return out; }
   async function sectionsOf(at, group) {
-    const list = (await all(`${at}/sections${LIST}id,displayName`)).map((s) => ({ id: s.id, name: s.displayName, ...(group && { group }) }));
-    for (const g of await all(`${at}/sectionGroups${LIST}id,displayName`)) list.push(...await sectionsOf(`/me/onenote/sectionGroups/${g.id}`, group ? `${group} / ${g.displayName}` : g.displayName));
+    const [own, groups] = await Promise.all([all(`${at}/sections${LIST}id,displayName`), all(`${at}/sectionGroups${LIST}id,displayName`)]), list = own.map((s) => ({ id: s.id, name: s.displayName, ...(group && { group }) }));
+    for (const g of groups) list.push(...await sectionsOf(`/me/onenote/sectionGroups/${g.id}`, group ? `${group} / ${g.displayName}` : g.displayName));
     return list;
   }
   return {
-    /** [{ id, name, sections: [{ id, name, group }] }] */
-    async notebooks() { const out = []; for (const n of await all(`/me/onenote/notebooks${LIST}id,displayName`)) out.push({ id: n.id, name: n.displayName, sections: await sectionsOf(`/me/onenote/notebooks/${n.id}`) }); return out; },
+    async notebooks() { return (await all(`/me/onenote/notebooks${LIST}id,displayName`)).map((n) => ({ id: n.id, name: n.displayName })); },
+    /** One notebook at a time: with all of them, it takes long. [{ id, name, group }] */
+    sections: (notebook) => sectionsOf(`/me/onenote/notebooks/${notebook}`),
     async pages(section) { return (await all(`/me/onenote/sections/${section}/pages${LIST}id,title,createdDateTime`)).map((x) => ({ id: x.id, title: (x.title || "").trim(), created: x.createdDateTime })); },
     async content(id) { return readPage(await (await get(`/me/onenote/pages/${id}/content`)).text()); },
     async file(url) { return new Uint8Array(await (await get(url)).arrayBuffer()); },
