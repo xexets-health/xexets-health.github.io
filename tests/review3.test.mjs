@@ -35,7 +35,7 @@ test("during a reset, files that still use the old key open", async () => {
 test("urine names never pass for blood", () => {
   const opts = (n, u) => matchTest(n, u).options?.map((t) => t.id).sort() ?? matchTest(n, u).test?.id;
   assert.deepEqual(opts("Emoglobina", ""), ["haemoglobin", "urine-haemoglobin"]); assert.equal(opts("Emoglobina", "g/dL"), "haemoglobin"); assert.equal(opts("Hb", ""), "haemoglobin");
-  assert.deepEqual(opts("Leucociti", "/µL"), ["urine-white-cells", "white-cells"]); assert.equal(opts("Leucociti", "10^3/µL"), "white-cells"); assert.deepEqual(opts("Bilirubina", "mg/dL"), ["bilirubin", "urine-bilirubin"]); assert.equal(opts("Eritrociti", "/µL"), "urine-red-cells"); assert.equal(opts("Bilirubina totale", "mg/dL"), "bilirubin");
+  assert.deepEqual(opts("Leucociti", "/µL"), ["urine-white-cells", "white-cells"]); assert.equal(opts("Leucociti", "10^3/µL"), "white-cells"); assert.deepEqual(opts("Bilirubina", "mg/dL"), ["bilirubin", "urine-bilirubin"]); assert.deepEqual(opts("Eritrociti", "/µL"), ["red-cells", "urine-red-cells"]); assert.equal(opts("Bilirubina totale", "mg/dL"), "bilirubin");
 });
 test("a name with two meanings is asked every time the unit doesn't settle it", () => {
   const r = emptyRecords(); E.saveEntry(r, lab("e", [row("a", "Creatinina", "120", { unit: "mg/dL", test: "urine-creatinine" })]));

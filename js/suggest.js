@@ -215,6 +215,6 @@ export const kindOfText = (text) => KINDS.find(([, re]) => re.test(plain(text)))
 export function suggest(reading, extra, now = new Date()) {
   const pages = reading.pages.map((page) => { const hs = page.lines.flat().map((w) => w.h).sort((a, b) => a - b), h = hs[Math.floor(hs.length / 2)] || 0.012; return page.lines.map((l) => cellsOf(l, h, page)); });
   const lines = pages.flat(), text = pages.map((p) => p.map((cells) => cells.map((c) => c.text).join("  ")).join("\n")).join("\n\n"), { rows, left } = results(reading, extra);
-  const kind = rows.length || left.length ? "lab" : kindOfText(text), [date, is] = dateOf(lines, now, !!(rows.length || left.length)), patient = patientOf(lines);
+  const eyes = rows.length > 0 && rows.every((x) => x.test?.startsWith("eye-")), kind = eyes ? "eye" : rows.length || left.length ? "lab" : kindOfText(text), [date, is] = dateOf(lines, now, kind === "lab"), patient = patientOf(lines);
   return { kind, date, dateIs: kind === "lab" ? is : "", place: (pages[0] || []).slice(0, 6).flat().find((c) => PLACE.test(plain(c.text)))?.text || "", patient, title: "", rows, left, text, texts: pages.map((p) => p.map((cells) => cells.map((c) => c.text).join("  ")).join("\n")) };
 }

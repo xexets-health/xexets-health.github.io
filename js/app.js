@@ -345,17 +345,18 @@ function exposedScreen() {
       return () => recoveryCode({ text: recoveryText, doneLabel: "Lock everything again", cancel: settings, done: async () => {
         await keeper.commitReset((n, of) => say(`${n} of ${of} files done`));
         say("");
-        return resetDone;
+        const aside = await keeper.setAside().catch(() => 0);
+        return () => resetDone(aside > 0);
       } });
     }, userName(), now.node, pass.node), back("Cancel", settings)] });
 }
-function resetDone() {
+function resetDone(aside) {
   show({ title: "Your new password is on", tabs: tabs(), tools: tools("settings"), body: [
-    p(keeper.resetProblem ? "Some files still use the old key. The app will try again next time you open it." : "Every file is locked with the new key."),
+    p(keeper.resetProblem ? "Some files still use the old key. The app will try again next time you open it." : "Your records and documents are locked with the new key."),
     el("h2", {}, "One thing to do in OneDrive"),
     p("OneDrive keeps earlier versions of vault.json for a while, and those still open with the old password. To remove them:"),
     el("ol", {}, el("li", {}, "Open OneDrive in a browser and go to the Apps folder, then this app's folder."),
-      el("li", {}, "Open Version history for vault.json and delete the older versions."), el("li", {}, "Empty OneDrive's recycle bin.")),
+      el("li", {}, "Open Version history for vault.json and delete the older versions."), aside && el("li", {}, "Delete the folder named aside, unless something is missing from your records. The app put copies there when a file didn't fit, and a copy may still open with an old password."), el("li", {}, "Empty OneDrive's recycle bin.")),
     p("If the person could also open your Microsoft account, change that password first."),
     canTouch && touchButton(home, "second"), el("button", { type: "button", class: "main", onclick: home }, "Done")] });
 }
@@ -448,7 +449,8 @@ async function run() {
   addEventListener("focus", inUse);
   for (const e of ["pointerdown", "keydown"]) addEventListener(e, inUse, { passive: true, capture: true });   // in case "focus" doesn't come
   addEventListener("online", sync);
-  for (const e of ["pointerdown", "keydown", "scroll"]) addEventListener(e, () => keeper.session.activity(), { passive: true, capture: true });
+  // Not "scroll": the page also scrolls itself, when something new has come in.
+  for (const e of ["pointerdown", "keydown", "wheel", "touchmove"]) addEventListener(e, () => keeper.session.activity(), { passive: true, capture: true });
   // Files dropped anywhere on the window. Always taken: the browser would open them in place of the app.
   const free = () => keeper.unlocked && !keeper.trouble;
   addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = free() ? "copy" : "none"; } });

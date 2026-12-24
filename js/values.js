@@ -59,13 +59,14 @@ function eyeNumber(text, test) {
 export function readValue(text, { decimal, test } = {}) {
   const eye = test?.startsWith("eye-") ? eyeNumber(String(text), test) : null;
   if (eye !== null) return { kind: "number", number: eye, sign: "", mark: "" };
+  if (test === "urine-volume" && /\d\s*l\s*$/i.test(text)) return { kind: "text", mark: "" };   // litres, not the mark for low
   const [t, mark] = splitMark(String(text)), m = t.match(/^(<=|=<|>=|=>|[<>≤≥])?\s*(.*)$/s), sign = SIGNS[m[1]] || m[1] || "", found = readings(m[2], decimal);
   if (!found.length) return { kind: "text", mark };
   return found.length === 1 ? { kind: "number", number: found[0], sign, mark } : { kind: "ask", options: found, sign, mark };
 }
 
 const UP_TO = /^(?:fino a|up to|max\.?|massimo|≤|<=)\s*/i, UNDER = /^(?:<|inferiore a|minore di|meno di|less than|below|under)\s*/i, FROM = /^(?:≥|>=|almeno|at least|min\.?|minimo)\s*/i, OVER = /^(?:>|superiore a|maggiore di|più di|more than|above|over)\s*/i;
-const SEXES = /(?<![\p{L}\d])(?:(uomo|uomini|maschi[oe]?|maschile|males?|men|man|m|♂)|(donn[ae]|femmin[ae]|femminile|females?|women|woman|f|♀)|(bambin[aieo]|children|child|ragazz[aieo]|neonat[aieo]|gravidanza|pregnan\p{L}+|menopausa))(?![\p{L}\d])/giu;
+const SEXES = /(?<![\p{L}\d])(?:(uomo|uomini|maschi[oe]?|maschile|males?|men|man|m|♂)|(donn[ae]|femmin[ae]|femminile|females?|women|woman|f|♀)|(bambin[aieo]|children|child|ragazz[aieo]|neonat[aieo]|gravidanza|pregnan\p{L}+|menopausa))(?![\p{L}\d²³^])/giu;
 const JOINT = /^(?:[\s,;/&+.]|\be\b|\band\b|\bo\b|\bor\b)*$/i;
 const bare = (s) => s.replace(/^[\s:;=.,|/)\]]+/, "").replace(/^(?:adult[aei]?|adults?)(?![\p{L}])[\s:]*/iu, "").replace(/^[-–—]\s+/, "").replace(/(?:[\s:;,.|/([]|\s[-–—])+$/, "").replace(/(\d)\s*(?:%|[\p{L}µ\d^³⁶]*\/\S+)$/u, "$1");
 /** What a text such as "Uomo: 13 - 17 Donna: 12 - 16" says for one sex, or "" if it says nothing clear. sex: "M" | "F" */
@@ -87,7 +88,7 @@ export const rangeFor = (text, { sex, decimal } = {}) => (sex && !plainRange(tex
 /** { low, high, lowOpen, highOpen }; an open end isn't itself in range. null if the text isn't one clear range. decimal: as settled for the value beside it. sex: whose range counts where there are two. */
 export const readRange = (text, { decimal, sex } = {}) => plainRange(rangeFor(text, { sex, decimal }), decimal);
 function plainRange(text, decimal) {
-  const t = String(text).trim().replace(/^[([]\s*(.*?)\s*[)\]]$/s, "$1").replace(/\u2212/g, "-"), one = (s) => { const r = readings(s, decimal); return r.length === 1 ? r[0] : null; };
+  const t = String(text).trim().replace(/^[([]\s*(.*?)\s*[)\]]$/s, "$1").replace(/\u2212/g, "-").replace(/(\d)\s*[\p{L}µ][\p{L}µ\d]*\/\S*\d*(?:\s*m(?:²|\^?2))?$/u, "$1"), one = (s) => { const r = readings(s, decimal); return r.length === 1 ? r[0] : null; };
   for (const [words, end, open] of [[UP_TO, "high", false], [UNDER, "high", true], [FROM, "low", false], [OVER, "low", true]]) {
     if (!words.test(t)) continue;
     const n = one(t.replace(words, ""));

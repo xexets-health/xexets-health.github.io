@@ -182,9 +182,10 @@ export function checkResult(r, result) {
   if (t?.units && !unit && value.kind === "number" && !("" in t.units)) add("no-unit", "There's no unit, so this can't be compared with other results.");
   if (tidy(result.range) && !range) add("no-range", "The app can't read this range, so it won't flag the value itself.", true);
   if (items(r, "result").some((x) => x.entry === result.entry && x.test === result.test && x.id !== result.id && !x.conflictOf)) add("twice", "This test is in the report more than once. Check that each is the right test, for example blood or urine.");
-  if (value.kind === "text" && range && /\d/.test(result.raw)) add("text", "This can't be read as a number, so it won't be flagged or shown in the trend. Units go in their own box.");
+  if (value.kind === "text" && (range || result.test === "urine-volume") && /\d/.test(result.raw)) add("text", "This can't be read as a number, so it won't be flagged or shown in the trend. Units go in their own box.");
   if (value.kind !== "number") return out;
-  const eye = EYE_LINES.find((l) => result.test === `${l.id}-r` || result.test === `${l.id}-l`);
+  if (/^urine-(red|white)-cells$/.test(result.test) && unit === "/µL" && value.number >= 1e5) add("blood", "This many cells is usual in blood, not in urine. Check which test this is.");
+  const eye = result.test === "eye-pd" ? { least: 35, most: 85 } : EYE_LINES.find((l) => result.test === `${l.id}-r` || result.test === `${l.id}-l`);
   if (eye) { if (value.number < eye.least || value.number > eye.most) add("eye", `${value.number} isn't possible here. Is a comma missing?`); return out; }
   if (range && ((range.high > 0 && value.number > FAR * range.high) || (range.low > 0 && value.number < range.low / FAR))) add("range", "This is very far from the lab's range. Check the decimal comma.");
   if (flagOf({ value, range }).disagrees) add("mark", "The lab's mark and its range don't agree. The mark will be shown.");

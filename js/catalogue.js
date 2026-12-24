@@ -34,7 +34,7 @@ export const EYES = [{ id: "r", label: "Right", words: ["right eye", "OD", "occh
 export const TESTS = [
   ...T("Blood count", "blood", [
     ["haemoglobin", "Haemoglobin", "Hemoglobin|Emoglobina|Hb|HGB", GDL],
-    ["red-cells", "Red blood cells", "Red cells|RBC|Erythrocytes|Eritrociti|Globuli rossi|Emazie", { "10⁶/µL": 1, "10¹²/L": 1 }],
+    ["red-cells", "Red blood cells", "Red cells|RBC|Erythrocytes|Eritrociti|Globuli rossi|Emazie", { "10⁶/µL": 1, "10¹²/L": 1, "/µL": 1000000 }],
     ["haematocrit", "Haematocrit", "Hematocrit|Ematocrito|HCT|Ht|PCV", { "%": 1, "L/L": 0.01 }],
     ["mcv", "MCV", "Mean cell volume|Volume corpuscolare medio|Volume globulare medio|VCM", { "fL": 1 }],
     ["mch", "MCH", "Mean cell haemoglobin|Emoglobina corpuscolare media|Contenuto medio di emoglobina|Contenuto emoglobinico medio", { "pg": 1 }],
@@ -92,7 +92,7 @@ export const TESTS = [
   ...T("Lipids", "blood", [
     ["total-cholesterol", "Total cholesterol", "Cholesterol|Colesterolo|Colesterolo totale|Colesterolemia", CHOL],
     ["hdl", "HDL cholesterol", "HDL|Colesterolo HDL|HDL-C", CHOL], ["ldl", "LDL cholesterol", "LDL|Colesterolo LDL|LDL-C|LDL calcolato|Colesterolo LDL calcolato", CHOL], ["non-hdl", "Non-HDL cholesterol", "Non HDL|Colesterolo non HDL", CHOL],
-    ["triglycerides", "Triglycerides", "Trigliceridi", { "mg/dL": 1, "mmol/L": 0.01129 }],
+    ["triglycerides", "Triglycerides", "Trigliceridi|TG", { "mg/dL": 1, "mmol/L": 0.01129 }],
     ["lpa", "Lipoprotein(a)", "Lp(a)|Lipoproteina(a)", { "mg/dL": 1 }], ["apob", "Apolipoprotein B", "ApoB|Apolipoproteina B", { "mg/dL": 1, "g/L": 0.01 }],
     ["apoa1", "Apolipoprotein A1", "ApoA1|Apolipoproteina A1|Apolipoprotein A-I|Apolipoproteina AI", MASS], ["vldl", "VLDL cholesterol", "VLDL|Colesterolo VLDL", CHOL], ["cholesterol-ratio", "Total/HDL cholesterol ratio", "Colesterolo totale/HDL|Rapporto colesterolo totale/HDL|Rapporto colesterolo/HDL|Cholesterol/HDL ratio", RATIO],
   ]),
@@ -201,7 +201,7 @@ const GREEK = { "α": "alpha", "β": "beta", "γ": "gamma" };
 /** Case, accents, spaces and punctuation don't matter. "%" and "#" do: they tell a share from a count. */
 export const plainName = (s) => String(s).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[αβγ]/g, (c) => GREEK[c]).replaceAll("%", "pct").replaceAll("#", "abs").replace(/[^\p{L}\p{N}]/gu, "");
 /** Names that really do mean two things. Any other repeat is a mistake, and a test catches it. */
-export const SHARED = new Set(["Azotemia", "Creatinine", "Creatinina", "Albumin", "Albumina", "Glucose", "Glucosio", "Testosterone", "Neutrophils", "Neutrofili", "Granulociti neutrofili", "NEUT", "Lymphocytes", "Linfociti", "LYMPH", "Monocytes", "Monociti", "MONO", "Eosinophils", "Eosinofili", "Granulociti eosinofili", "EOS", "Basophils", "Basofili", "Granulociti basofili", "BASO",
+export const SHARED = new Set(["TG", "Azotemia", "Creatinine", "Creatinina", "Albumin", "Albumina", "Glucose", "Glucosio", "Testosterone", "Neutrophils", "Neutrofili", "Granulociti neutrofili", "NEUT", "Lymphocytes", "Linfociti", "LYMPH", "Monocytes", "Monociti", "MONO", "Eosinophils", "Eosinofili", "Granulociti eosinofili", "EOS", "Basophils", "Basofili", "Granulociti basofili", "BASO",
   "Haemoglobin", "Hemoglobin", "Emoglobina", "White blood cells", "White cells", "WBC", "Leucocytes", "Leukocytes", "Leucociti", "Globuli bianchi", "Red blood cells", "Red cells", "RBC", "Erythrocytes", "Eritrociti", "Globuli rossi", "Emazie", "Bilirubin", "Bilirubina", "PCT", "PT", "Tempo di protrombina", ...TWICE].map(plainName));
 
 const byName = new Map(), byId = new Map(TESTS.map((t) => [t.id, t]));

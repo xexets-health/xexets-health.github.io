@@ -371,7 +371,10 @@ export class Keeper {
   // ---------------------------------------------------------------- unfinished typing
   async saveDraft() {
     const value = this.draft();
-    if (value && this.session.held) await drafts(this.local, this.session.master).save(DRAFT, value);
+    if (!value || !this.session.held) return;
+    const saving = drafts(this.local, this.session.master).save(DRAFT, value);
+    this.#drafting = Promise.allSettled([this.#drafting, saving]);
+    await saving;
   }
   async loadDraft() {
     this.#need();
@@ -380,7 +383,9 @@ export class Keeper {
     }
     return null;
   }
-  dropDraft() { return this.local.remove(`draft:${DRAFT}`); }
+  #drafting = null;
+  /** After any save still on its way, which would bring it back. */
+  async dropDraft() { await this.#drafting; await this.local.remove(`draft:${DRAFT}`); }
 
   // ---------------------------------------------------------------- records
   async save(change) {
@@ -505,6 +510,8 @@ export class Keeper {
     if (this.trouble) throw this.trouble;
   }
   onProgress = () => {};
+  /** How many copies were set aside in OneDrive. A reset doesn't touch them: they may be all that is left of other records. */
+  async setAside() { return (await this.drive.list("aside")).length; }
   async #finishReset() {
     const store = this.store;
     try {

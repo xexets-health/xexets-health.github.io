@@ -12,7 +12,7 @@ const looked = new WeakMap();
 function look(r, item, extra) {
   const was = looked.get(item);
   if (was) return was;
-  const values = item.text.split("\n").filter((l) => { const m = l.trim().match(LINE); if (!m) return false; const f = matchTest(m[1].trim(), "", extra); return f.test || f.options; }).length, x = { values, kind: values > 1 ? "lab" : kindOfText(item.text) };
+  const found = item.text.split("\n").map((l) => { const m = l.trim().match(LINE); return m ? matchTest(m[1].trim(), "", extra) : {}; }).filter((f) => f.test || f.options), values = found.length, x = { values, kind: values < 2 ? kindOfText(item.text) : found.every((f) => f.test?.id.startsWith("eye-")) ? "eye" : "lab" };
   looked.set(item, x);
   return x;
 }

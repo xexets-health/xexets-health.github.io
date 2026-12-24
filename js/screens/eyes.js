@@ -9,8 +9,8 @@ import { units, flagMark, openTest } from "./rows.js";
 
 const PD = "eye-pd", ids = new Set([PD, ...EYE_LINES.flatMap((l) => EYES.map((e) => `${l.id}-${e.id}`))]);
 const used = (x) => [x.name, x.raw, x.unit, x.range, x.note].some((v) => String(v ?? "").trim());
-/** Can these be shown side by side? Not with other tests among them, or one measured twice. */
-export const fitsEyes = (list) => { const all = list.filter(used).map((x) => x.test); return all.every((t) => ids.has(t)) && new Set(all).size === all.length && !list.some((x) => x.conflictOf); };
+/** Can these be shown side by side? Not with other tests among them, one measured twice, or a range or note, which have no place there. */
+export const fitsEyes = (list) => { const all = list.filter(used).map((x) => x.test); return all.every((t) => ids.has(t)) && new Set(all).size === all.length && !list.some((x) => x.conflictOf || (x.rangeText ?? x.range) || x.note); };
 
 /** The boxes for typing. They keep the same rows as the usual list of results. */
 export function eyesField(d, touch) {
@@ -41,7 +41,7 @@ export function eyesField(d, touch) {
 
 /** On the record's page. Each value opens its trend. */
 export function eyesTable(list) {
-  const by = new Map(list.map((x) => [x.test, x])), cell = (x, props = {}) => el("td", props, x && [el("button", { type: "button", class: "plain", onclick: () => openTest(x.test) }, x.raw, units(x.unit)), x.note && el("span", { class: "hint" }, x.note), " ", flagMark(x.flag)]);
+  const by = new Map(list.map((x) => [x.test, x])), cell = (x, props = {}) => el("td", props, x && [el("button", { type: "button", class: "plain", onclick: () => openTest(x.test) }, x.raw, units(x.unit)), " ", flagMark(x.flag)]);
   return [EYE_LINES.some((l) => EYES.some((e) => by.has(`${l.id}-${e.id}`))) && el("table", { class: "values eye-table" }, el("tr", {}, el("th", {}), EYES.map((e) => el("th", { scope: "col" }, e.label))),
     EYE_LINES.filter((l) => EYES.some((e) => by.has(`${l.id}-${e.id}`))).map((l) => el("tr", {}, el("th", { scope: "row" }, l.label), EYES.map((e) => cell(by.get(`${l.id}-${e.id}`)))))),
     by.has(PD) && p("Pupillary distance: ", el("button", { type: "button", class: "plain", onclick: () => openTest(PD) }, by.get(PD).raw, units(by.get(PD).unit)))];

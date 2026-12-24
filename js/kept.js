@@ -75,10 +75,12 @@ export class Kept {
     await this.#drop((k) => alive() && (!want.has(idOf(k)) || !keys.includes(keyOf(k))));   // gone, too old for the limit, or locked with a key from before a reset
     const here = new Set((await this.#keys()).map(idOf));
     this.onChange();
+    let failed = 0;
     for (const f of want.values()) {
       if (here.has(f.id)) continue;
       if (!alive()) return;
-      const blob = await blobOf(this.drive, f.id);   // without a connection this ends it, until the next time
+      let blob;
+      try { blob = await blobOf(this.drive, f.id); failed = 0; } catch (e) { if (++failed > 2) throw e; continue; }   // one file may have a problem of its own; several in a row mean no connection, and it goes on the next time
       if (!alive()) return;
       if (blob && !await this.#store(f, blob)) { this.onChange(); return; }
       this.onChange();
