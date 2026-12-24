@@ -1,16 +1,17 @@
 // The screens. What they do lives in keeper.js.
-import { el, p, field, form, action, sure, show, guard, say, when, count, step } from "./ui.js";
+import { el, p, field, form, action, sure, choice, show, guard, say, when, count, step } from "./ui.js";
 import { Keeper } from "./keeper.js";
 import { OneDrive, createSignIn } from "./onedrive.js";
 import { openLocal, onlyTab } from "./local.js";
 import { checkPassword, generatePassword, sameGroup } from "./secrets.js";
 import { unb64 } from "./vault.js";
-import { entries, openDraft, isSaved } from "./entries.js";
-import { app, back, tabs, tools, goTo, refresh, reset } from "./screens/frame.js";
+import { entries, extras, setSetting, openDraft, isSaved } from "./entries.js";
+import { app, back, tabs, tools, goTo, refresh, reset, startList, toggleList } from "./screens/frame.js";
 import { unfinished, isOpen, forget } from "./screens/draft.js";
 import { editEntry, editHealth, dropFiles } from "./screens/edit.js";
 import { mac } from "./mac.js";
 import { tagsPage } from "./screens/tags.js";
+import { myTests } from "./screens/mytests.js";
 import { exportScreen } from "./screens/export.js";
 import "./screens/overview.js";
 import "./screens/timeline.js";
@@ -284,7 +285,10 @@ async function settings() {
   const row = (label, go) => el("li", {}, el("button", { type: "button", onclick: go }, label));
   show({ title: "Settings", tabs: tabs(), tools: tools("settings"), body: [
     el("button", { type: "button", class: "main", onclick: () => keeper.lock() }, "Lock now"),
-    el("ul", { class: "rows" }, row("Tags", tagsPage), row("Change password", changePasswordScreen), row("Make a new recovery code", newCodeScreen), row("My password was exposed", exposedScreen), row("Export everything", () => exportScreen(settings, userName))),
+    el("ul", { class: "rows" }, row("Tags", tagsPage), row("Your tests and names", myTests), row("Change password", changePasswordScreen), row("Make a new recovery code", newCodeScreen), row("My password was exposed", exposedScreen), row("Export everything", () => exportScreen(settings, userName))),
+    el("h2", {}, "Lab ranges"),
+    choice("Sex", [["M", "Male"], ["F", "Female"], ["", "Not given"]], extras(keeper.records).sex, async (v) => { try { await keeper.save((r) => setSetting(r, "sex", v)); say("Saved."); } catch (e) { say(e.message); } }).node,
+    el("p", { class: "hint" }, "Some reports give one range for men (uomo) and one for women (donna). The app uses this one."),
     el("h2", {}, "Opening without the password"),
     keeper.vault.passkeys.length ? el("ul", { class: "devices" }, keeper.vault.passkeys.map((k) => el("li", {},
       el("span", {}, k.name, k.id === here?.id ? " (this device)" : "", el("span", { class: "hint" }, `Added ${when(k.created)}`)),
@@ -425,6 +429,8 @@ async function run() {
     startScanner(mac);
     setInterval(() => { if (keeper.unlocked && !keeper.trouble) sync(); }, 120000);   // what the iPhone has added meanwhile
   }
+  await startList(local);
+  mac?.on("side", toggleList);
   matchMedia("(min-width: 56.25rem)").addEventListener("change", () => refresh({ force: true }));
   const returned = () => { if (!keeper.unlocked) asking.start(); else if (document.hasFocus()) asking.due = false; };
   const away = () => { if (mac?.looking) return; asking.away(); cover(true); keeper.session.hidden(); if (keeper.unlocked) keeper.saveDraft().catch(() => {}); };

@@ -1,12 +1,13 @@
 // What the screens show: records in, plain lists out. Nothing here changes a record.
 import { items, entries, entryById, resultsOf, titleOf, extras, KINDS, HEALTH, lostResults, textStates, needsScan } from "./entries.js";
-import { readValue, readRange, flagOf } from "./values.js";
+import { readValue, readRange, rangeFor, flagOf } from "./values.js";
 import { testById, convert, readUnit, showConverted, GROUPS } from "./catalogue.js";
 
-/** One result, read: what was typed, plus the number, flag and range worked out from it. */
-export function read(x) {
-  const value = readValue(x.raw, x), range = readRange(x.range, x);
-  return { id: x.id, entry: x.entry, test: x.test, name: x.name, raw: x.raw, unit: x.unit, rangeText: x.range, note: x.note, order: x.order, conflictOf: x.conflictOf, value, range, flag: flagOf({ value, range }).flag };
+/** One result, read: what was typed, plus the number, flag and range worked out from it. The usual unit and range of an own test stand in where the report gives none. */
+export function read(x, extra) {
+  const own = extra?.tests.find((t) => t.id === x.test), sex = extra?.sex, unit = x.unit || own?.unit || "", usual = !x.range && own?.range && readUnit(unit) === readUnit(own.unit || unit);
+  const value = readValue(x.raw, x), range = usual ? readRange(own.range, { sex }) : readRange(x.range, { decimal: x.decimal, sex }), rangeText = usual ? rangeFor(own.range, { sex }) : x.range && rangeFor(x.range, { sex, decimal: x.decimal });
+  return { id: x.id, entry: x.entry, test: x.test, name: x.name, raw: x.raw, unit, rangeText, note: x.note, order: x.order, conflictOf: x.conflictOf, value, range, flag: flagOf({ value, range }).flag };
 }
 export const FLAGS = { low: "Low", high: "High", marked: "Marked" };
 
@@ -14,11 +15,11 @@ export const FLAGS = { low: "Low", high: "High", marked: "Marked" };
 const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.created < b.created ? -1 : a.created > b.created ? 1 : a.order - b.order);
 /** Results that count, by test. Second versions wait for the user to choose, and a result without a report has no date. */
 function usable(r) {
-  const all = new Map(), known = new Map(entries(r).map((e) => [e.id, e]));
+  const extra = extras(r), all = new Map(), known = new Map(entries(r).map((e) => [e.id, e]));
   for (const x of items(r, "result")) {
     const e = known.get(x.entry);
     if (!e || x.conflictOf || e.conflictOf) continue;
-    const p = { ...read(x), date: e.date, dateIs: e.dateIs, created: e.created };
+    const p = { ...read(x, extra), date: e.date, dateIs: e.dateIs, created: e.created };
     if (all.has(x.test)) all.get(x.test).push(p); else all.set(x.test, [p]);
   }
   for (const l of all.values()) l.sort(byDate);
@@ -72,8 +73,8 @@ export function overview(r, now = new Date()) {
   };
 }
 
-const tally = (list) => ({ results: list.length, flagged: list.filter((x) => read(x).flag).length });
-const summary = (r, entry) => ({ entry: { ...entry, title: titleOf(entry) }, ...tally(resultsOf(r, entry.id)) });
+const tally = (list, extra) => ({ results: list.length, flagged: list.filter((x) => read(x, extra).flag).length });
+const summary = (r, entry) => ({ entry: { ...entry, title: titleOf(entry) }, ...tally(resultsOf(r, entry.id), extras(r)) });
 
 // ------------------------------------------------------------------ finding
 const plain = (s) => String(s ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -110,7 +111,7 @@ export function timeline(r, { text = "", kind = "", labels = [], year = "", plac
     }
     const y = e.date.slice(0, 4);
     if (!years.has(y)) years.set(y, []);
-    years.get(y).push({ entry: { ...e, title: titleOf(e) }, ...tally(list), scan: (e.files || []).some((f) => needsScan(f, states)), ...(found && { found }) });
+    years.get(y).push({ entry: { ...e, title: titleOf(e) }, ...tally(list, extra), scan: (e.files || []).some((f) => needsScan(f, states)), ...(found && { found }) });
   }
   return [...years].map(([year, entries]) => ({ year, entries }));
 }

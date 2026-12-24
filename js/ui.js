@@ -78,7 +78,7 @@ export async function step(work) {
 
 const SVG = "http://www.w3.org/2000/svg";
 const ICONS = { overview: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", timeline: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", add: "M12 5v14M5 12h14", tests: "M4 4v16h16M7 15l4-5 3 3 5-7", search: "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20",
-  settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4zM9 14.8a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4z", next: "M9 5l7 7-7 7" };
+  settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4zM9 14.8a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4z", next: "M9 5l7 7-7 7", side: "M4 5h16v14H4zM10 5v14" };
 export function icon(name) {
   const s = document.createElementNS(SVG, "svg"), d = document.createElementNS(SVG, "path");
   for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: 24, height: 24, class: "icon", "aria-hidden": "true" })) s.setAttribute(k, v);
@@ -91,23 +91,23 @@ export const onLeave = (f) => { leave = f; };
 const living = new Map();
 /** close runs once a page is shown without node. Unlike with onLeave, a page drawn again may keep the same node. */
 export const whileShown = (node, close) => { living.set(node, close); };
-const barButton = (t) => el("button", { type: "button", "aria-current": t.current ? "page" : null, onclick: t.go }, t.icon && icon(t.icon), el("span", {}, t.label));
+const barButton = (t) => el("button", { type: "button", "aria-current": t.current ? "page" : null, title: t.icon === "side" ? t.label : null, onclick: t.go }, t.icon && icon(t.icon), el("span", {}, t.label));
 /**
  * screen: { title, up, tabs, tools: [{ label, icon, current, go }], side, body, locked, top, quiet }. Replaces everything on the page.
- * up: the way back, above the title. side: the list beside the open record. top: where to scroll to. quiet: an update, so the focus isn't moved to the title.
+ * up: the way back, above the title. side: the list beside the open record, with a divider that changes its width. full: a record that has the whole wide window. top: where to scroll to. quiet: an update, so the focus isn't moved to the title.
  */
-export function show({ title, up, tabs, tools, side, body, locked = false, top = 0, quiet = false }) {
+export function show({ title, up, tabs, tools, side, divider, full = false, body, locked = false, top = 0, quiet = false }) {
   if (!guard.allows(locked)) return;
   leave?.(); leave = null; if (!quiet) guard.shown++;
   const main = document.getElementById("app"), nameOf = (b) => b.getAttribute("aria-label") || b.textContent, had = quiet && main.contains(document.activeElement) ? nameOf(document.activeElement) : null;
   document.documentElement.classList.toggle("locked", locked);
-  main.className = `${tabs ? "open" : ""}${side ? " wide" : ""}`;
+  main.className = `${tabs ? "open" : ""}${side ? " wide" : full ? " wide full" : ""}`;
   const heading = el("h1", { tabindex: "-1" }, title);
   const nav = tabs ? el("nav", { class: "tabs", "aria-label": "Sections" }, tabs.map(barButton)) : el("div", { class: "tabs" }, el("span", {}, "Health Records"));
   main.replaceChildren(...[tools && el("header", { class: "top" }, el("span", {}, "Health Records"), el("div", { class: "tools" }, tools.map(barButton))), nav,
-    el("div", { class: "desk" }, side && el("aside", { class: "side", "aria-label": "List" }, side), el("section", { class: "sheet" }, up, heading, body))].filter(Boolean));
+    el("div", { class: "desk" }, side && el("aside", { class: "side", "aria-label": "List" }, side), side && divider, el("section", { class: "sheet" }, up, heading, body))].filter(Boolean));
   for (const [n, close] of living) if (!n.isConnected) { living.delete(n); close(); }
-  if (side) main.querySelector(".sheet").scrollTop = top; else scrollTo(0, top);
+  if (side || full) main.querySelector(".sheet").scrollTop = top; else scrollTo(0, top);
   if (!quiet || had !== null) ((quiet ? [...main.querySelectorAll("button")].find((b) => nameOf(b) === had) : main.querySelector("[autofocus]")) || heading).focus({ preventScroll: true });
 }
 

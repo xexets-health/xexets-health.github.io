@@ -1,11 +1,11 @@
 // Typing records in. Nothing is guessed: whatever could be read two ways is asked, and what looks wrong is said before saving.
 import { el, p, field, form, action, choice, sure, say, guard } from "../ui.js";
 import { readValue, readDate, showDate } from "../values.js";
-import { TESTS, testById, matchTest, plainName, readUnit, isUnit, likelyUnit } from "../catalogue.js";
+import { TESTS, testById, matchTest, plainName, longName, readUnit, isUnit, likelyUnit } from "../catalogue.js";
 import { KINDS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult, localDay, entryById, textStates } from "../entries.js";
 import { putItem } from "../records.js";
 import { read, places, FLAGS } from "../views.js";
-import { app, records, sections, formPage, returnTo, back, visit, isWide } from "./frame.js";
+import { app, records, sections, formPage, returnTo, back, visit, roomy } from "./frame.js";
 import { begin, touch, forget, finish, isDirty, isOpen, newId } from "./draft.js";
 import { openEntry } from "./rows.js";
 import { size } from "./entry.js";
@@ -129,12 +129,12 @@ if (globalThis.document) { addEventListener("pointerdown", () => { pressed = tru
 /** The unit last used for this test at this lab. */
 function usualUnit(testId, place) {
   const r = records(), at = plainName(place || ""), of = new Map(entries(r).filter((e) => e.kind === "lab" && plainName(e.place) === at).map((e) => [e.id, e.date]));
-  return items(r, "result").filter((x) => x.test === testId && x.unit && of.has(x.entry)).sort((a, b) => (of.get(a.entry) < of.get(b.entry) ? 1 : -1))[0]?.unit || "";
+  return items(r, "result").filter((x) => x.test === testId && x.unit && of.has(x.entry)).sort((a, b) => (of.get(a.entry) < of.get(b.entry) ? 1 : -1))[0]?.unit || extras(r).tests.find((t) => t.id === testId)?.unit || "";
 }
 
 function resultsField(d) {
   const box = el("div", {}), extra = extras(records()), typed = items(records(), "result").map((x) => x.name);
-  const names = datalist("test-names", [...typed, ...TESTS.flatMap((t) => [t.name, ...(t.names || [])]), ...extra.tests.map((t) => t.name)]);
+  const names = datalist("test-names", [...typed, ...TESTS.flatMap((t) => [t.name, ...(t.names || [])]), ...extra.tests.flatMap((t) => [t.name, ...(t.names || [])])]);
   const again = el("div", {});
   if (!d.results.length || !isBlank(d.results.at(-1))) d.results.push(emptyRow());
 
@@ -173,8 +173,8 @@ function resultsField(d) {
       if (full) refit();
       const out = [], t = x.choosing ? null : test(), v = x.raw.trim() ? readValue(x.raw, x) : null;
       if (x.name.trim() && !t) {
-        const f = found(), options = f.options || (x.choosing && f.test ? [f.test] : []), rest = TESTS.filter((o) => !options.includes(o)).sort((a, b) => a.name.localeCompare(b.name));
-        const c = choice("Which test is this?", [["", "Choose…"], ...options.map((o) => [o.id, `${o.name}${o.id === f.usual ? " (as last time)" : ""}`]), ["own", `Keep “${x.name.trim()}” as my own test`], ...(f.options && !x.choosing ? [] : rest.map((o) => [o.id, o.name]))], x.own ? "own" : "", (id) => { delete x.own; delete x.test; delete x.choosing; if (id === "own") x.own = true; else if (id) x.test = id; touch(); if (id && id !== "own" && !x.unit) { x.unit = unit.input.value = usualUnit(id, d.place); x.suggested = !!x.unit; } check(true); value.input.focus(); });
+        const f = found(), options = f.options || (x.choosing && f.test ? [f.test] : []), rest = [...TESTS, ...extra.tests].filter((o) => !options.includes(o)).sort((a, b) => a.name.localeCompare(b.name));
+        const c = choice("Which test is this?", [["", "Choose…"], ...options.map((o) => [o.id, `${o.name}${o.id === f.usual ? " (as last time)" : ""}`]), ["own", `Keep “${x.name.trim()}” as my own test`], ...(f.options && !x.choosing ? [] : rest.map((o) => [o.id, longName(o)]))], x.own ? "own" : "", (id) => { delete x.own; delete x.test; delete x.choosing; if (id === "own") x.own = true; else if (id) x.test = id; touch(); if (id && id !== "own" && !x.unit) { x.unit = unit.input.value = usualUnit(id, d.place); x.suggested = !!x.unit; } check(true); value.input.focus(); });
         if (x.own) out.push(el("p", { class: "hint" }, `Kept as your own test, “${x.name.trim()}”. `, el("button", { type: "button", class: "plain", onclick: () => { delete x.own; touch(); check(true); } }, "Change"))); else out.push(c.node);
       } else if (t) {
         const chosen = matchTest(x.name, x.unit, { tests: extra.tests }).test?.id !== t.id;   // not what the name says by itself
@@ -186,7 +186,7 @@ function resultsField(d) {
         else if (!t) out.push(el("p", { class: "warn" }, `The app doesn't know the unit “${x.unit.trim()}”.`));
       }
       if (v?.kind === "ask") out.push(el("div", { class: "ask" }, el("p", {}, `How should “${x.raw.trim()}” be read?`), el("div", { class: "chips" }, v.options.map((o) => el("button", { type: "button", class: "chip", onclick: () => { x.decimal = [".", ","].find((s) => readValue(x.raw, { decimal: s }).number === o); touch(); check(true); unit.input.focus(); } }, String(o))))));
-      else if (v?.kind === "number") { const y = read({ ...x, entry: "", test: "" }), sure = y.range && !y.value.sign; out.push(el("p", { class: "hint" }, `Read as ${y.value.sign}${y.value.number}${x.unit.trim() ? ` ${x.unit.trim()}` : ""}${y.flag ? `, ${FLAGS[y.flag].toLowerCase()}` : sure ? ", in range" : ""}`)); }
+      else if (v?.kind === "number") { const y = read({ ...x, entry: "", test: t?.id || "" }, extra), sure = y.range && !y.value.sign; out.push(el("p", { class: "hint" }, `Read as ${y.value.sign}${y.value.number}${x.unit.trim() ? ` ${x.unit.trim()}` : ""}${y.flag ? `, ${FLAGS[y.flag].toLowerCase()}` : sure ? ", in range" : ""}`)); }
       else if (v) out.push(el("p", { class: "hint" }, "Kept as text."));
       if (full && v && v.kind !== "ask" && (t || x.own)) for (const w of warningsFor(x, t)) out.push(el("p", { class: w.info ? "hint" : "warn" }, w.text));
       const next = JSON.stringify([x.name, x.raw, x.unit, x.range, x.decimal, x.test, x.own, x.choosing, status.childElementCount && out.length, out.map((n) => n.textContent)]);
@@ -279,7 +279,7 @@ export function editEntry(d, message, { read = false, pick = "" } = {}) {
   const place = PLACE[kind] === null && !d.place ? null : bind(d, "place", PLACE[kind] || "Place", { list: "places" }), person = PERSON[kind] || d.person ? bind(d, "person", PERSON[kind] || "Doctor") : null;
   const text = bind(d, "text", kind === "note" && !d.quick ? "Note" : "Notes", { type: "textarea", rows: kind === "note" && !d.quick ? "8" : "3", autocorrect: "on", spellcheck: "true", ...(kind === "note" && !d.quick && !exists ? { autofocus: true } : {}) });
   const title = bind(d, "title", kind === "vaccination" ? "Vaccine" : "Title", { hint: kind === "vaccination" ? null : "Optional. Without one, the app makes one from what you type." });
-  const type = (d.from || d.review || d.quick || exists) && choice("Type", Object.entries(KINDS), kind, (v) => { d.kind = v; touch(); editEntry(d); }).node, wide = d.review && isWide(), whole = d.review && el("div", {});
+  const type = (d.from || d.review || d.quick || exists) && choice("Type", Object.entries(KINDS), kind, (v) => { d.kind = v; touch(); editEntry(d); }).node, wide = d.review && roomy(), whole = d.review && el("div", {});
   const fields = el("div", {}, datalist("places", known), d.review && reviewNotice(d), d.review && !wide && el("details", { ontoggle: (e) => { if (e.target.open) beside.show(); } }, el("summary", {}, "Show the whole document"), whole), !d.quick && type, first && files.node, kind === "note" && !d.quick ? [title.node, text.node, date.node] : [title.node, date.node,
     kind === "lab" && choice("This is the date of", [["sample", "The sample"], ["report", "The report"]], d.dateIs || "sample", (v) => { d.dateIs = v; touch(); }).node], d.quick && type, place?.node, person?.node, results?.node || ((d.quick || exists) && el("button", { type: "button", class: "second", onclick: () => { d.values = true; touch(); editEntry(d); document.querySelector(".result input")?.focus(); } }, "Type in values")), (kind !== "note" || d.quick) && text.node, !first && files.node, tags.node);
   f = moveOnReturn(form("Save", async () => {

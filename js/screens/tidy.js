@@ -2,13 +2,13 @@
 import { el, p, action, choice, field, whileShown, guard, say, count } from "../ui.js";
 import { KINDS, entryById, extras, titleOf, dateText, localDay, editable, items } from "../entries.js";
 import { toTidy, dismissTidy, readFiles, rowState, saveTidy, samePerson } from "../tidy.js";
-import { TESTS, matchTest } from "../catalogue.js";
+import { TESTS, matchTest, longName } from "../catalogue.js";
 import { readDate, readValue } from "../values.js";
 import { readFile } from "../reading.js";
 import { combine } from "../waiting.js";
 import { view } from "../viewer.js";
 import { mac } from "../mac.js";
-import { app, sections, records, visit, goTo, goBack } from "./frame.js";
+import { app, sections, records, visit, goTo, goBack, isWide } from "./frame.js";
 import { applyReading, readOne } from "./read.js";
 import { editEntry } from "./edit.js";
 import { openEntry } from "./rows.js";
@@ -27,7 +27,7 @@ export function tidyList() {
   return [...out].map(([name, ids]) => ({ name, ids }));
 }
 const open = (id) => { current = id; from = ""; visit(() => tidyPage(id)); };
-const next = (id) => { if (from === id) { from = ""; return goBack(); } const ids = tidyList().flatMap((g) => g.ids), i = ids.indexOf(id); current = ids.find((x, n) => n > i && x !== id) || ids.find((x) => x !== id) || ""; goTo("tidy"); };
+const next = (id) => { if (from === id) { from = ""; return goBack(); } const ids = tidyList().flatMap((g) => g.ids), i = ids.indexOf(id); current = ids.find((x, n) => n > i && x !== id) || ids.find((x) => x !== id) || ""; goTo("tidy"); if (current && !isWide()) visit(() => tidyPage(current)); };
 
 function pane() {
   const groups = tidyList(), ids = groups.flatMap((g) => g.ids), at = ids.includes(current) ? current : ids[0], r = records();
@@ -88,7 +88,7 @@ function documents(e, alive) {
 // ------------------------------------------------------------------ the values
 const CELLS = [["name", "Test"], ["raw", "Value"], ["unit", "Unit"], ["range", "Range"]];
 function table(id, w, { look, changed }) {
-  const box = el("div", { class: "found-rows" }), extra = extras(records()), names = el("datalist", { id: "tidy-names" }, [...new Set([...items(records(), "result").map((x) => x.name), ...TESTS.flatMap((t) => [t.name, ...(t.names || [])])])].map((v) => el("option", { value: v }))), rows = [];
+  const box = el("div", { class: "found-rows" }), extra = extras(records()), names = el("datalist", { id: "tidy-names" }, [...new Set([...items(records(), "result").map((x) => x.name), ...[...TESTS, ...extra.tests].flatMap((t) => [t.name, ...(t.names || [])])])].map((v) => el("option", { value: v }))), rows = [];
   const day = () => { try { return w.fields.date.trim() ? readDate(w.fields.date, new Date()) : localDay(records().items[id].created); } catch { return ""; } };
   const states = () => { const date = day(); return w.rows.map((x) => rowState(records(), x, { entry: id, date, all: w.rows })); };
   const move = (i, key) => rows[i]?.node.querySelector(`[data-key="${key}"]`)?.focus();
@@ -97,7 +97,7 @@ function table(id, w, { look, changed }) {
     const tick = el("input", { type: "checkbox", "data-key": "use", onchange: () => { x.accepted = tick.checked; draw(); } }), notes = el("div", { class: "row-notes" }), id0 = `n${x.id}`; let drawn = "";
     const cells = CELLS.map(([key, label]) => { const c = el("input", { type: "text", "data-key": key, "aria-label": label, "aria-describedby": id0, autocapitalize: "none", autocorrect: "off", autocomplete: "off", spellcheck: "false", ...(key === "name" && { list: "tidy-names" }), oninput: () => { x[key] = c.value; edited(key); } }); c.value = x[key]; return c; });
     /** Changed by the user: the doubts about how it was read are gone, and an earlier yes was for something else. */
-    const edited = (key) => { x.edited = true; delete x.accepted; if (key === "name") { delete x.test; delete x.own; } if (key === "raw") delete x.decimal; draw(); };
+    const edited = (key) => { x.edited = true; delete x.accepted; if (key === "name") { delete x.test; delete x.own; delete x.choosing; } if (key === "raw") delete x.decimal; draw(); };
     const node = el("div", { class: "found-row" }, tick, cells, notes); notes.id = id0;
     node.addEventListener("focusin", () => { for (const o of rows) o.node.classList.toggle("on", o.node === node); if (x.at) look(x.at); });
     node.addEventListener("keydown", (e) => {
@@ -108,14 +108,16 @@ function table(id, w, { look, changed }) {
     });
     const update = (s) => {
       tick.checked = s.use; tick.setAttribute("aria-label", `Save ${x.name || "this row"}`); node.classList.toggle("out", !s.use);
-      const now = JSON.stringify([s.why, s.problem, s.unit, s.test?.id, s.use, x.accepted, x.own]); if (now === drawn) return; drawn = now;
+      const now = JSON.stringify([s.why, s.problem, s.unit, s.test?.id, s.use, x.accepted, x.own, x.choosing]); if (now === drawn) return; drawn = now;
       const out = [], v = readValue(x.raw, x), chip = (label, go) => el("button", { type: "button", class: "chip", onclick: go }, label), set = (key, value) => { x[key] = value; cells[CELLS.findIndex((c) => c[0] === key)].value = value; edited(key); };
+      const again = () => el("button", { type: "button", class: "plain", onclick: () => { delete x.own; delete x.test; x.choosing = true; x.edited = true; draw(); notes.querySelector("select")?.focus(); } }, "Change");
       if (s.unit) out.push(el("div", { class: "chips" }, `“${x.unit}” is unusual here.`, chip(`Use ${s.unit}`, () => set("unit", s.unit))));
       if (v.kind === "ask") out.push(el("div", { class: "chips" }, `How should “${x.raw}” be read?`, v.options.map((o) => chip(String(o), () => { x.decimal = [".", ","].find((c) => readValue(x.raw, { decimal: c }).number === o); x.edited = true; draw(); }))));
       if (!s.test && !x.own && x.name.trim()) {
-        const f = matchTest(x.name, x.unit, extra), first = f.options || [], rest = TESTS.filter((t) => !first.includes(t)).sort((a, b) => a.name.localeCompare(b.name));
-        out.push(choice("Which test is this?", [["", "Choose…"], ...first.map((t) => [t.id, t.name]), ["own", `Keep “${x.name.trim()}” as my own test`], ...rest.map((t) => [t.id, t.name])], "", (t) => { if (t === "own") x.own = true; else if (t) x.test = t; x.edited = true; draw(); }).node);
-      } else if (x.own) out.push(el("p", { class: "hint" }, "Kept as your own test."));
+        const f = matchTest(x.name, x.unit, extra), first = f.options || (f.test ? [f.test] : []), rest = [...TESTS, ...extra.tests].filter((t) => !first.includes(t)).sort((a, b) => a.name.localeCompare(b.name));
+        out.push(choice("Which test is this?", [["", "Choose…"], ...first.map((t) => [t.id, t.name]), ["own", `Keep “${x.name.trim()}” as my own test`], ...rest.map((t) => [t.id, longName(t)])], "", (t) => { if (!t) return; delete x.choosing; delete x.accepted; delete x.test; if (t === "own") x.own = true; else if (t) x.test = t; x.edited = true; draw(); }).node);
+      } else if (x.own) out.push(el("p", { class: "hint" }, "Kept as your own test. ", again()));
+      else if (s.test && matchTest(x.name, x.unit, { tests: extra.tests }).test?.id !== s.test.id) out.push(el("p", { class: "hint" }, `Counts as ${s.test.name}. `, again()));   // chosen, not what the name says by itself
       const said = s.why.filter((t) => !/^(Choose which|“.*two ways|The app doesn't know)/.test(t) || (!s.unit && /unit/.test(t)));
       if (!s.use || x.accepted) for (const t of said) out.push(p(t));
       if (s.problem && v.kind !== "ask" && s.test) out.push(p(s.problem));

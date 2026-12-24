@@ -37,11 +37,11 @@ export function titleOf(e) {
   return who ? `${KINDS[e.kind]}, ${who}` : KINDS[e.kind];
 }
 
-/** What the user has added to the built-in list: { tests, names: { plainName: testId }, pins }. */
+/** What the user has added to the built-in list: { tests, names: { plainName: testId }, pins }, and whose ranges count: sex, "M" unless set otherwise. */
 export function extras(r) {
   const names = {}, pins = new Set();
-  for (const s of items(r, "setting")) if (s.id.startsWith("name:")) names[s.id.slice(5)] = s.value; else if (s.id.startsWith("pin:") && s.value) pins.add(s.id.slice(4));
-  return { tests: items(r, "test"), names, pins };
+  for (const s of items(r, "setting")) if (s.id.startsWith("name:")) { if (s.value) names[s.id.slice(5)] = s.value; } else if (s.id.startsWith("pin:") && s.value) pins.add(s.id.slice(4));
+  return { tests: items(r, "test"), names, pins, sex: r.items.sex && !r.items.sex.deleted ? r.items.sex.value : "M" };
 }
 
 // ------------------------------------------------------------------ the text inside documents, for searching
@@ -178,7 +178,7 @@ export const deleteHealth = (r, id, seen) => removeAll(r, [r.items[id]].filter((
 // ------------------------------------------------------------------ worth a second look
 /** result: a row with its date and entry. -> [{ code, text, info }]; info needs no confirming. */
 export function checkResult(r, result) {
-  const out = [], add = (code, text, info = false) => out.push({ code, text, info }), extra = extras(r), t = testById(result.test, extra), unit = readUnit(result.unit), value = readValue(result.raw, result), range = readRange(result.range, result);
+  const out = [], add = (code, text, info = false) => out.push({ code, text, info }), extra = extras(r), t = testById(result.test, extra), unit = readUnit(result.unit), value = readValue(result.raw, result), range = readRange(result.range, { decimal: result.decimal, sex: extra.sex });
   if (t?.units && unit && !(unit in t.units)) add("unit", `The app doesn't know “${tidy(result.unit)}” for ${t.name}. It will be kept, but shown apart from other units.`);
   if (t?.units && !unit && value.kind === "number" && !("" in t.units)) add("no-unit", "There's no unit, so this can't be compared with other results.");
   if (tidy(result.range) && !range) add("no-range", "The app can't read this range, so it won't flag the value itself.", true);

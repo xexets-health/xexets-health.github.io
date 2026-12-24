@@ -55,8 +55,28 @@ export function readValue(text, { decimal } = {}) {
 }
 
 const UP_TO = /^(?:fino a|up to|max\.?|massimo|≤|<=)\s*/i, UNDER = /^(?:<|inferiore a|minore di|meno di|less than|below|under)\s*/i, FROM = /^(?:≥|>=|almeno|at least|min\.?|minimo)\s*/i, OVER = /^(?:>|superiore a|maggiore di|più di|more than|above|over)\s*/i;
-/** { low, high, lowOpen, highOpen }; an open end isn't itself in range. null if the text isn't one clear range. decimal: as settled for the value beside it. */
-export function readRange(text, { decimal } = {}) {
+const SEXES = /(?<![\p{L}\d])(?:(uomo|uomini|maschi[oe]?|maschile|males?|men|man|m|♂)|(donn[ae]|femmin[ae]|femminile|females?|women|woman|f|♀)|(bambin[aieo]|children|child|ragazz[aieo]|neonat[aieo]|gravidanza|pregnan\p{L}+|menopausa))(?![\p{L}\d])/giu;
+const JOINT = /^(?:[\s,;/&+.]|\be\b|\band\b|\bo\b|\bor\b)*$/i;
+const bare = (s) => s.replace(/^[\s:;=.,|/)\]]+/, "").replace(/^(?:adult[aei]?|adults?)(?![\p{L}])[\s:]*/iu, "").replace(/^[-–—]\s+/, "").replace(/(?:[\s:;,.|/([]|\s[-–—])+$/, "").replace(/(\d)\s*(?:%|[\p{L}µ\d^³⁶]*\/\S+)$/u, "$1");
+/** What a text such as "Uomo: 13 - 17 Donna: 12 - 16" says for one sex, or "" if it says nothing clear. sex: "M" | "F" */
+function partFor(text, sex, decimal) {
+  const t = String(text), marks = [...t.matchAll(SEXES)].map((m) => ({ who: m[1] ? "M" : m[2] ? "F" : "other", from: m.index, to: m.index + m[0].length })), found = new Set();
+  if (!marks.length) return "";
+  // The labels stand before their ranges, or all of them after.
+  const before = !/\d/.test(t.slice(0, marks[0].from)), gaps = marks.map((m, i) => (before ? t.slice(m.to, marks[i + 1]?.from) : t.slice(marks[i - 1]?.to ?? 0, m.from)));
+  if (!before && /\d/.test(t.slice(marks.at(-1).to))) return "";
+  if (before && !/\d/.test(gaps.at(-1))) return "";
+  const from = (i) => { let n = i; while (gaps[n] !== undefined && JOINT.test(bare(gaps[n]))) n += before ? 1 : -1; return bare(gaps[n] || ""); };   // "uomini e donne: 4 - 10"
+  marks.forEach((m, i) => { if (m.who === sex) found.add(from(i)); });
+  return found.size === 1 && plainRange([...found][0], decimal) ? [...found][0] : "";
+}
+/** Does this give a range for men or for women? */
+export const bySex = (text) => !!(partFor(text, "M") || partFor(text, "F"));
+/** The range as written, only this sex's part of it if there are several. */
+export const rangeFor = (text, { sex, decimal } = {}) => (sex && !plainRange(text, decimal) && partFor(text, sex, decimal)) || String(text);
+/** { low, high, lowOpen, highOpen }; an open end isn't itself in range. null if the text isn't one clear range. decimal: as settled for the value beside it. sex: whose range counts where there are two. */
+export const readRange = (text, { decimal, sex } = {}) => plainRange(rangeFor(text, { sex, decimal }), decimal);
+function plainRange(text, decimal) {
   const t = String(text).trim().replace(/^[([]\s*(.*?)\s*[)\]]$/s, "$1").replace(/\u2212/g, "-"), one = (s) => { const r = readings(s, decimal); return r.length === 1 ? r[0] : null; };
   for (const [words, end, open] of [[UP_TO, "high", false], [UNDER, "high", true], [FROM, "low", false], [OVER, "low", true]]) {
     if (!words.test(t)) continue;

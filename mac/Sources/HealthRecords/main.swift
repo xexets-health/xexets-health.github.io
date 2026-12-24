@@ -34,6 +34,7 @@ import WebKit
     @objc func settings() { Task { await main.event("settings") } }
     @objc func lock() { Task { await main.event("lock") } }
     @objc func find() { Task { await main.event("find") } }
+    @objc func toggleList() { Task { await main.event("side") } }
     @objc func printIt() { main.printPage() }
 
     private func menu() -> NSMenu {
@@ -49,6 +50,7 @@ import WebKit
         _ = add("File", [("New Record", #selector(newRecord), "n", c), ("", nil, "", c), ("Close", #selector(NSWindow.performClose(_:)), "w", c), ("Print…", #selector(printIt), "p", c)])
         _ = add("Edit", [("Undo", Selector(("undo:")), "z", c), ("Redo", Selector(("redo:")), "z", [.command, .shift]), ("", nil, "", c), ("Cut", #selector(NSText.cut(_:)), "x", c), ("Copy", #selector(NSText.copy(_:)), "c", c), ("Paste", #selector(NSText.paste(_:)), "v", c),
             ("Select All", #selector(NSText.selectAll(_:)), "a", c), ("", nil, "", c), ("Search Records", #selector(find), "f", c)])
+        _ = add("View", [("Show or Hide List", #selector(toggleList), "s", [.command, .control])])
         NSApp.windowsMenu = add("Window", [("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m", c), ("Zoom", #selector(NSWindow.performZoom(_:)), "", c)])
         return bar
     }

@@ -79,7 +79,7 @@ private final class Pages: WKWebView {
         o.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
     }
 
-    /// Runs one of the page's own actions and waits for it: "new", "find", "settings" or "lock".
+    /// Runs one of the page's own actions and waits for it: "new", "find", "settings", "side" or "lock".
     func event(_ name: String) async { _ = try? await web.callAsyncJavaScript("await globalThis.macEvent?.(name)", arguments: ["name": name], contentWorld: .page) }
     /// For sleep and quitting: hides everything at once, then locks, and ends any scanning. Waits, but not for ever: the Mac may be going to sleep.
     func lockNow(wait seconds: Double) {

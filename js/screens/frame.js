@@ -9,12 +9,40 @@ const PLACES = ["overview", "timeline", "add", "tests"];
 let section = "overview", trail = [], live = false, seen = "", fromSide = false, drawn = -1;
 
 export const records = () => app.keeper.records;
-export const isWide = () => matchMedia("(min-width: 56.25rem)").matches;
+export const roomy = () => matchMedia("(min-width: 56.25rem)").matches;
+/** The list beside the page, as this device keeps it: { hidden, width }; width 0 is the usual one. */
+const list = { hidden: false, width: 0 };
+/** Is the list beside the open record? */
+export const isWide = () => roomy() && !list.hidden;
+const LEAST = 224, STEP = 16;
+const setWidth = (n) => { list.width = n && Math.round(Math.max(LEAST, Math.min(n, innerWidth * 0.6))); document.documentElement.style.setProperty("--side", list.width ? `${list.width}px` : "clamp(20rem, 30vw, 32rem)"); };
+const keepList = () => app.local?.set("side", { ...list }).catch(() => {});
+export async function startList(local) { app.local = local; const was = await local.get("side").catch(() => null); if (was) { list.hidden = !!was.hidden; setWidth(Number(was.width) || 0); } }
+/** Without the list, a list is a page of its own again, as on the iPhone, and the open record has the whole window. */
+export function toggleList() {
+  if (!live || drawn !== guard.shown || !roomy() || section === "add") return;
+  const top = spot(), first = !list.hidden && !trail.length && sections[section].pane().first;
+  if (first) trail.push({ draw: first });
+  list.hidden = !list.hidden; keepList(); paint({ top, quiet: true });
+}
+/** The line between list and page: drag it, or use the arrow keys; a double-click puts it back. */
+function divider() {
+  const width = () => document.querySelector(".side").getBoundingClientRect().width;
+  const node = el("div", { class: "divider", role: "separator", tabindex: "0", "aria-orientation": "vertical", "aria-label": "Width of the list", ondblclick: () => { setWidth(0); keepList(); } });
+  node.addEventListener("pointerdown", (e) => {
+    const from = e.clientX, was = width(); node.setPointerCapture(e.pointerId); e.preventDefault(); node.focus(); let moved = false;
+    const move = (x) => { moved = true; setWidth(was + x.clientX - from); }, end = () => { node.removeEventListener("pointermove", move); if (moved) keepList(); };
+    node.addEventListener("pointermove", move); node.addEventListener("lostpointercapture", end, { once: true });
+  });
+  node.addEventListener("keydown", (e) => { const by = { ArrowLeft: -STEP, ArrowRight: STEP }[e.key]; if (by) { e.preventDefault(); setWidth(width() + by); keepList(); } });
+  return node;
+}
 /** How far down the open page is. Beside a list, the page scrolls on its own. */
 const spot = () => document.querySelector(".wide .sheet")?.scrollTop ?? scrollY;
+const search = () => { visit(sections.search.pane); };
 export const back = (label, go) => el("button", { type: "button", class: "plain", onclick: go }, label);
 export const tabs = () => PLACES.map((name) => ({ label: sections[name].label, icon: name, current: live && section === name, go: () => goTo(name) }));
-export const tools = (at = "") => [{ label: "Search", icon: "search", current: at === "search", go: () => { visit(sections.search.pane); } }, { label: "Settings", icon: "settings", current: at === "settings", go: () => app.settings() }];
+export const tools = (at = "") => [...(live && roomy() && section !== "add" && at !== "settings" ? [{ label: list.hidden ? "Show list" : "Hide list", icon: "side", go: toggleList }] : []), { label: "Search", icon: "search", current: at === "search", go: search }, { label: "Settings", icon: "settings", current: at === "settings", go: () => app.settings() }];
 /** A page outside the lists, such as Settings. */
 export const page = (title, body, at = "") => { live = false; show({ title, tabs: tabs(), tools: tools(at), body }); };
 /** A form: no tabs, so nothing typed is left by accident. */
@@ -27,10 +55,10 @@ function paint({ top = 0, quiet = false } = {}) {
   if (app.keeper.trouble) return app.trouble();
   live = true; seen = state();
   const at = trail.at(-1), wide = isWide() && section !== "add", old = document.querySelector(".side"), sideTop = old?.dataset.of === section ? old.scrollTop : 0;
-  const list = !at || wide ? sections[section].pane() : null, open = at ? at.draw() : null;
+  const shown = !at || wide ? sections[section].pane() : null, open = at ? at.draw() : null;
   const backTo = at && (!wide || trail.length > 1) && back("Back", goBack);
-  const own = open || (wide ? list.first?.() || { title: list.title, body: p("Choose something from the list to see it here.") } : list);
-  show({ title: own.title, tabs: tabs(), tools: tools(open?.at), top, quiet, up: backTo, body: own.body, side: wide ? el("div", { onclick: () => { fromSide = false; } }, list.body) : null });
+  const own = open || (wide ? shown.first?.() || { title: shown.title, body: p("Choose something from the list to see it here.") } : shown);
+  show({ title: own.title, tabs: tabs(), tools: tools(open?.at), top, quiet, up: backTo, body: own.body, full: !wide && !!at && roomy() && section !== "add", divider: wide ? divider() : null, side: wide ? el("div", { onclick: () => { fromSide = false; } }, shown.body) : null });
   drawn = guard.shown;
   const side = document.querySelector(".side");
   if (side) { side.dataset.of = section; side.scrollTop = sideTop; side.addEventListener("click", () => { fromSide = true; }, true); }
@@ -41,7 +69,7 @@ export function goTo(name) { section = name; trail = []; paint(); }
 export function visit(draw) {
   if (fromSide) trail = [];
   fromSide = false;
-  if (trail.length) trail.at(-1).top = spot(); else listTop[section] = scrollY;
+  if (trail.length) trail.at(-1).top = spot(); else listTop[section] = spot();
   trail.push({ draw }); paint();
 }
 const listTop = {};

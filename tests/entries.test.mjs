@@ -90,7 +90,7 @@ test("results worth checking", () => {
   const r = emptyRecords(); save(r, lab({ id: "old", results: [row("o1", "Glucosio", "5,0", { unit: "mmol/L", test: "glucose" })] }));
   const codes = (more, date = "2025-01-01") => E.checkResult(r, { id: "n", entry: "new", date, ...row("n", "Glicemia", "90", { unit: "mg/dL", test: "glucose" }), ...more }).map((w) => w.code);
   assert.deepEqual(codes({}), []); assert.deepEqual(codes({ raw: "900" }), ["last"]); assert.deepEqual(codes({ raw: "9" }), ["last"]); assert.deepEqual(codes({ raw: "600", range: "70-100" }), ["range", "last"]); assert.deepEqual(codes({ raw: "90", unit: "furlongs" }), ["unit"]); assert.deepEqual(codes({ unit: "" }), ["no-unit"]);
-  assert.deepEqual(codes({ raw: "90 H", range: "70-100" }), ["mark"]); assert.deepEqual(codes({ range: "M 1-2 F 3-4" }), ["no-range"]); assert.deepEqual(codes({ raw: "5,0", unit: "mmol/l" }, "2024-02-03"), ["again"]); assert.deepEqual(codes({ raw: "tracce" }), []); assert.deepEqual(codes({ raw: "10", range: "70-100" }), ["range", "last"]);
+  assert.deepEqual(codes({ raw: "90 H", range: "70-100" }), ["mark"]); assert.deepEqual(codes({ range: "1-2 / 3-4" }), ["no-range"]); assert.deepEqual(codes({ raw: "5,0", unit: "mmol/l" }, "2024-02-03"), ["again"]); assert.deepEqual(codes({ raw: "tracce" }), []); assert.deepEqual(codes({ raw: "10", range: "70-100" }), ["range", "last"]);
 });
 
 // ------------------------------------------------------------------ choosing between two versions

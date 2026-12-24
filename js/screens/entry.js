@@ -52,7 +52,7 @@ const canFill = (r, e, states) => isComputer() && ["lab", "measure", "note"].inc
 export function entryPage(id) {
   const r = records(), e = entryById(r, id);
   if (!e) return { title: "This record is gone", body: p("It was deleted, perhaps on another device.") };
-  const states = textStates(r), scans = (e.files || []).filter((f) => needsScan(f, states)), said = (f) => (needsScan(f, states) ? ". Needs scanning" : states.get(f.id) === "failed" ? ". It couldn't be read, so its words can't be searched" : ""), extra = extras(r), list = resultsOf(r, id).map(read), { seen } = editable(r, id), second = versionsOf(r, id), row = (label, v) => v && el("div", {}, el("dt", {}, label), el("dd", {}, v));
+  const states = textStates(r), scans = (e.files || []).filter((f) => needsScan(f, states)), said = (f) => (needsScan(f, states) ? ". Needs scanning" : states.get(f.id) === "failed" ? ". It couldn't be read, so its words can't be searched" : ""), extra = extras(r), list = resultsOf(r, id).map((x) => read(x, extra)), { seen } = editable(r, id), second = versionsOf(r, id), row = (label, v) => v && el("div", {}, el("dt", {}, label), el("dd", {}, v));
   const settle = (i) => el("div", { class: "pair" }, action("Use this version", () => change((x) => useVersion(x, i.id)), "second"), action("Delete this version", () => change((x) => dropVersion(x, i.id)), "second"));
   return { title: titleOf(e), body: [
     e.conflictOf && el("div", { class: "notice" }, p("Second version. This record was changed on two devices at once, and both were kept."), entryById(r, e.conflictOf) && el("button", { type: "button", class: "second", onclick: () => openEntry(e.conflictOf) }, "See the other version"),
@@ -74,7 +74,7 @@ export function lostPage() {
   const groups = new Map();
   for (const x of lostResults(records())) groups.set(x.entry, [...(groups.get(x.entry) || []), x]);
   return { title: "Results without a report", body: groups.size ? [p("Their report was deleted on one device while they were changed on another. They don't appear in any trend until they have a report again."), [...groups].map(([entry, list]) => { list.sort((a, b) => a.order - b.order); return [
-    el("ul", { class: "rows results" }, list.map((x) => resultRow({ name: x.name, x: read(x), go: () => openTest(x.test) }))),
+    el("ul", { class: "rows results" }, list.map((x) => resultRow({ name: x.name, x: read(x, extras(records())), go: () => openTest(x.test) }))),
     el("button", { type: "button", class: "main", onclick: () => editEntry({ form: "entry", id: entry, kind: "lab", date: "", dateIs: "sample", title: "", labels: [], place: "", person: "", text: "", files: [], results: list.map((x) => ({ ...x, own: undefined })), seen: Object.fromEntries(list.map((x) => [x.id, x.changed])) }) }, "Make a report for them"),
     sure("Delete them", `This deletes ${count(list.length, "result")} on all your devices.`, () => change((r) => { for (const x of list) if (r.items[x.id]?.changed === x.changed) dropVersion(r, x.id); }))]; })] : p("There are none left.") };
 }

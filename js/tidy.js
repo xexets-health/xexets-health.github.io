@@ -53,10 +53,10 @@ export const hasText = (r, e) => { const texts = docText(r); return (e.files || 
  * all: the rows of the same document. -> { use, test, why, problem, unit }; unit: what it probably says instead
  */
 export function rowState(r, x, { entry, date, all = [] }) {
-  const extra = extras(r), test = x.own ? null : (x.test && testById(x.test, extra)) || matchTest(x.name, x.unit, extra).test || null, id = test?.id || `test:${plainName(x.name)}`, problem = rowProblem(x, extra), unit = likelyUnit(x.unit), live = checkResult(r, { ...x, test: id, entry, date }).filter((w) => !w.info).map((w) => w.text);
+  const extra = extras(r), test = x.own || x.choosing ? null : (x.test && testById(x.test, extra)) || matchTest(x.name, x.unit, extra).test || null, id = test?.id || `test:${plainName(x.name)}`, problem = rowProblem(x, extra), unit = likelyUnit(x.unit), live = checkResult(r, { ...x, test: id, entry, date }).filter((w) => !w.info).map((w) => w.text);
   const twin = all.some((y) => y !== x && y.accepted !== false && (y.test || matchTest(y.name, y.unit, extra).test?.id || `test:${plainName(y.name)}`) === id);
-  const why = [...new Set([...(x.edited ? [] : x.why || []), ...live, ...(twin ? ["This test is there more than once. Check which one is right."] : [])])];
-  return { use: !problem && (x.accepted ?? !why.length), test, why, problem, unit };
+  const why = [...new Set([...(x.edited ? [] : x.why || []), ...(x.choosing ? ["Choose which test this is."] : live), ...(twin && !x.choosing ? ["This test is there more than once. Check which one is right."] : [])])];
+  return { use: !problem && !x.choosing && (x.accepted ?? !why.length), test, why, problem, unit };
 }
 
 const plainWords = (s) => s.split(/\s+/).map(plainName).filter(Boolean).sort().join(" ");

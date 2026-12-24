@@ -193,6 +193,8 @@ li + li { margin-top: 0; }
   html:not(.locked) main.wide { height: 100vh; height: 100dvh; }
   .wide:not(.open) { display: flex; }
   .wide .desk { display: grid; grid-template-columns: clamp(20rem, 30vw, 32rem) minmax(0, 1fr); gap: .75rem; min-height: 0; }
+  .open.wide .desk { grid-template-columns: clamp(14rem, var(--side, clamp(20rem, 30vw, 32rem)), 60vw) .75rem minmax(0, 1fr); gap: 0; } .open.full .desk { grid-template-columns: minmax(0, 1fr); }
+  .divider { position: relative; cursor: col-resize; touch-action: none; } .divider::after { content: ""; position: absolute; inset: 45% .25rem; border-radius: .2rem; background: var(--soft); opacity: .45; } .divider:is(:hover, :focus-visible)::after { inset-block: 0; opacity: 1; background: var(--act); } .divider:focus-visible { outline: 0; }
   .wide:not(.open) .desk { grid-template-columns: 1fr 1fr; }
   .wide .side, .wide .sheet { overflow-y: auto; border-radius: 1.4rem 1.4rem 0 0; padding: 1.5rem 1.5rem 1rem; }
 }
@@ -217,7 +219,7 @@ li + li { margin-top: 0; }
 .found-row input[type=checkbox] { width: 1.15rem; height: 1.15rem; min-height: 0; margin: 0; padding: 0; accent-color: var(--act); }
 .found-row.on { background: var(--field); } .found-row.out { background: var(--warn); color: var(--warn-ink); } .found-row.out.on { box-shadow: inset .25rem 0 0 #c25e00; }
 .found-head { border: 0; color: var(--soft); font-size: .9375rem; } .found-head span:not(:first-child) { padding-left: .45rem; }
-.row-notes { grid-column: 2 / -1; font-size: .9375rem; } .row-notes:empty { display: none; } .row-notes p, .row-notes .chips { margin: 0 0 .35rem .45rem; } .row-notes .chip { min-height: 2rem; } .row-notes .field { margin: 0 0 .4rem .45rem; }
+.row-notes { grid-column: 2 / -1; font-size: .9375rem; } .row-notes:empty { display: none; } .row-notes p, .row-notes .chips { margin: 0 0 .35rem .45rem; } .row-notes .chip { min-height: 2rem; } .row-notes .field { margin: 0 0 .4rem .45rem; } .row-notes .plain { display: inline; min-height: 0; padding: .25rem .1rem; }
 .values-found details { margin: 1rem 0; } .lines { margin: .5rem 0 0; padding: 0; list-style: none; } .lines li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; border-top: 1px solid var(--line); } .lines .plain { flex: none; }
 @container (min-width: 48rem) { .tidy { grid-template-columns: minmax(0, 9fr) minmax(0, 11fr); align-items: start; } .beside { position: sticky; top: 0; max-height: calc(100dvh - 9rem); } }
 /* the folder opens when the records unlock */
@@ -228,7 +230,7 @@ li + li { margin-top: 0; }
 @media print {
   html, html.locked { background: #fff; }
   body { color: #000; }
-  .top, .tabs, .side, #say, #cover, .sheet > :not(.paper) { display: none; }
+  .top, .tabs, .side, .divider, #say, #cover, .sheet > :not(.paper) { display: none; }
   .sheet { border: 0; background: none; }
   .print-only { display: block; }
   .code { border-color: #000; }

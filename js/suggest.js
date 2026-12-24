@@ -1,5 +1,5 @@
 // From the words of a document to a suggestion the user can check. Whatever isn't certain is marked, and says why.
-import { readValue, readRange, readDate } from "./values.js";
+import { readValue, readRange, rangeFor, bySex, readDate } from "./values.js";
 import { matchTest, readUnit, isUnit } from "./catalogue.js";
 import { checkResult } from "./entries.js";
 
@@ -10,6 +10,8 @@ const middle = (l) => l.words.length && l.words.reduce((n, w) => n + w.y + w.h /
 // ------------------------------------------------------------------ the page as a table
 const ROLES = [["old", /\bprec(ed\p{L}*)?\b|previous|\bprior|storic[oi]|\blast\b|\bultim[oaie]\b/u], ["skip", /^(metod[oi]|method|note?|comment[oi]?|codice|code|campione|specimen)\b/], ["range", /riferimento|intervall|\brange\b|reference|normal|limiti/], ["unit", /^(unita\b|u\.? ?m\.?$|units?\b)/], ["result", /^(risultat|esito|results?\b|valor[ei]$|values?$)/], ["mark", /^(flag|segno|asterisco|\*)$/], ["name", /^(esam[ei]\b|analisi|tests?\b|parametr|analit|determinazion|prova\b|investigation|analyte|descrizione|description|component)/]];
 const DAY = /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/;   // a date as a heading: results from another day
+const LONE = /^[([]?(uomo|uomini|maschi[oe]?|donn[ae]|femmin[ae]|males?|females?|men|women|m|f)[)\]]?\s*[:.=]?$/i;
+const both = (t) => rangeFor(t, { sex: "M" }) !== t && rangeFor(t, { sex: "F" }) !== t;
 const roleOf = (t) => ROLES.find(([, re]) => re.test(plain(t)))?.[0];
 const MARK = /^(\*+|[↑↓]+|H{1,2}|L{1,2})$/, NOTE = /^(metod[oi]|method|not[ae]\b|campione|sample|commento|comment)/, PAGE_NUMBER = /\b(pagina|page|pag\.?)\s*\d/;
 
@@ -21,6 +23,10 @@ function cellsOf(words, h, page) {
     if (last && gap < 0.75 * h * page.h) { last.words.push(w); last.right = w.x + w.w; } else out.push({ words: [w], x: w.x, right: w.x + w.w });
   }
   for (const c of out) c.text = textOf(c.words);
+  // "Uomo:" and its range belong together, and so do the ranges for men and for women beside each other.
+  for (let i = 0; i < out.length; i++) while (out[i + 1] && ((LONE.test(out[i].text) && readRange(out[i + 1].text)) || (LONE.test(out[i + 1].text) && readRange(out[i].text)) || (bySex(out[i].text) && bySex(out[i + 1].text)) || (bySex(out[i].text) && LONE.test(out[i + 1].text) && out[i + 2] && readRange(out[i + 2].text)))) {
+    const [next] = out.splice(i + 1, 1); out[i].words.push(...next.words); out[i].right = next.right; out[i].text = textOf(out[i].words);
+  }
   return out;
 }
 /** The columns named by a heading line, in one or more groups side by side. A heading the app doesn't know is kept as "other". */
@@ -54,7 +60,7 @@ function guess(cells, extra) {
   for (const c of rest) {
     if (out.result && MARK.test(c.text)) out.result.push(c);
     else if (isNumber(c.text)) { numbers++; if (out.result) out.old = [c]; else out.result = [c]; }
-    else if (readRange(c.text)) out.range = [...(out.range || []), c];
+    else if (readRange(c.text) || bySex(c.text)) out.range = [...(out.range || []), c];
     else if (!out.result && WORDS.test(plain(c.text))) out.result = [c];
     else if (out.result && !out.unit && !/\s/.test(c.text)) out.unit = [c];
     else return null;
@@ -77,7 +83,7 @@ function testFor(name, unit, section, extra) {
 }
 const decimals = (s) => (String(s).match(/\d+(?:[.,]\d+)?/g) || []).map((n) => (n.match(/[.,](\d+)/)?.[1] || "").length);
 function judge(row, words, sure, extra, doubt) {
-  const why = [...doubt], value = readValue(row.raw), known = { items: Object.fromEntries((extra.tests || []).map((t) => [t.id, { ...t, type: "test" }])) };
+  const why = [...doubt], value = readValue(row.raw), known = { items: { ...Object.fromEntries((extra.tests || []).map((t) => [t.id, { ...t, type: "test" }])), sex: { type: "setting", id: "sex", value: extra.sex || "" } } };
   if (!row.test) why.push("Choose which test this is.");
   if (!row.test && row.unit && !isUnit(row.unit)) why.push(`The app doesn't know the unit “${row.unit}”.`);
   if (value.kind === "ask") why.push(`“${row.raw}” can be read two ways.`);
@@ -111,7 +117,7 @@ function results(reading, extra) {
     const heights = page.lines.flat().map((w) => w.h).sort((a, b) => a - b), h = heights[Math.floor(heights.length / 2)] || 0.012;
     const lines = page.lines.map((words) => ({ words, cells: cellsOf(words, h, page) })), first = lines.findIndex((l) => columnsOf(l.cells));
     section = { ...section, firm: false };
-    let last = null, lone = null, headed = null;   // the row just above, and a name still without a value
+    let last = null, lone = null, headed = null, early = null;   // the row just above, and a name still without a value
     lines.forEach((l, i) => {
       const heading = columnsOf(l.cells);
       if (heading) { columns = heading; inTable = true; last = lone = null; headed = middle(l); if (i && headed - middle(lines[i - 1]) < 1.9 * h) secondLine(columns, lines[i - 1].cells); return; }
@@ -139,9 +145,16 @@ function results(reading, extra) {
         if (parts === "unsure") { missed(); inTable = true; continue; }
         if (!parts) { if (cells.length === 1) parts = { name: cells }; else { if (inTable) missed(); continue; } }
         const say = (role) => (parts[role] || []).map((c) => c.text).join(" ");
-        let name = say("name"); const raw = say("result"), unit = say("unit"), range = say("range");
+        let name = say("name"); const raw = say("result"), unit = say("unit"); let range = say("range");
+        // A line with only the range for men or for women: more of the row above, or, if that has its own, the start of the next.
+        if (!raw && bySex(all)) {
+          const row = close(last) && last.group === cols ? last : null;
+          if (row && (!row.row.range || (bySex(row.row.range) && !both(row.row.range)))) { row.row.range = [row.row.range, all].filter(Boolean).join("; "); row.words.push(...words); row.y = y; } else { early?.missed(); early = { range: all, words, y, group: cols, missed }; }
+          continue;
+        }
         if (raw && !name && close(lone) && lone.group === cols) { name = lone.name; words.push(...lone.words); section = lone.before; }
         if (raw && /\p{L}/u.test(name)) {
+          if (early) { if (close(early) && early.group === cols && (!range || bySex(range))) { range = [early.range, range].filter(Boolean).join("; "); words.push(...early.words); } else early.missed(); early = null; }
           last = { row: { name, raw, unit, range }, words: words.filter((w) => !(parts.old || []).some((c) => c.words.includes(w))), y, section, doubt, page: index + 1, group: cols }; lone = null; inTable = true;
           rows.push(last); continue;
         }
@@ -160,9 +173,10 @@ function results(reading, extra) {
         if (inTable || matchTest(name, "", extra).test) missed();
       }
     });
+    early?.missed();
   });
-  return { left, rows: rows.map(({ row, words, section: s, doubt, page, group }) => {
-    const test = testFor(row.name, row.unit, s.kind, extra)?.id || null, unsure = urine && !s.firm && shared(row.name, extra) ? ["This test is done in blood and in urine. Check which one this is."] : [], why = judge({ ...row, test }, words, reading.sure, extra, [...doubt, ...unsure]);
+  return { left, rows: rows.map(({ row: { range: whole, ...cells }, words, section: s, doubt, page, group }) => {
+    const row = { ...cells, range: rangeFor(whole, { sex: extra.sex }) }, test = testFor(row.name, row.unit, s.kind, extra)?.id || null, unsure = urine && !s.firm && shared(row.name, extra) ? ["This test is done in blood and in urine. Check which one this is."] : [], why = judge({ ...row, test }, words, reading.sure, extra, [...doubt, ...unsure]);
     return { ...row, test, clear: !why.length, why, at: around(words, page, reading.pages[page - 1], group) };
   }) };
 }

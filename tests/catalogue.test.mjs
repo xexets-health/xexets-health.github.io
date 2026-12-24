@@ -11,7 +11,7 @@ test("English and Italian names, and abbreviations, are one test", () => {
     for (const n of names) assert.equal(id(n, want === "haemoglobin" ? "g/dL" : ""), want, n);
 });
 test("similar tests stay apart, and nothing is matched by likeness", () => {
-  assert.equal(id("Testosterone libero"), "free-testosterone"); assert.equal(id("Testosterone totale"), "testosterone"); assert.deepEqual(id("Azotemia", "mg/dL"), ["bun", "urea"]); assert.equal(id("Azotemia", "mmol/L"), "urea"); assert.equal(id("Attività protrombinica", "%"), null); assert.equal(convert("egfr", 90, "mL/min", "mL/min/1.73m²"), null); assert.equal(id("BUN"), "bun"); assert.equal(id("1,25-OH Vitamina D"), null); assert.equal(id("PSA libero"), "free-psa");
+  assert.equal(id("Testosterone libero"), "free-testosterone"); assert.equal(id("Testosterone totale"), "testosterone"); assert.deepEqual(id("Azotemia", "mg/dL"), ["bun", "urea"]); assert.equal(id("Azotemia", "mmol/L"), "urea"); assert.equal(id("Attività protrombinica", "%"), "pt-activity"); assert.equal(convert("egfr", 90, "mL/min", "mL/min/1.73m²"), null); assert.equal(id("BUN"), "bun"); assert.equal(id("1,25-OH Vitamina D"), null); assert.equal(id("PSA libero"), "free-psa");
   for (const n of ["Emoglobin", "Colesterolo LDL ossidato", "", "xyz"]) assert.equal(id(n), null, n);
 });
 test("a name with two meanings is settled by its unit, or asked about", () => {
@@ -28,7 +28,7 @@ test("the user's own tests and remembered names", () => {
 test("no name belongs to two tests unless listed as shared", () => {
   const seen = new Map(); for (const t of TESTS) for (const n of new Set([t.name, ...t.names].map(plainName))) { if (seen.has(n)) assert.ok(SHARED.has(n), `${n}: ${seen.get(n)}, ${t.id}`); seen.set(n, t.id); }
   assert.equal(new Set(TESTS.map((t) => t.id)).size, TESTS.length); assert.ok(TESTS.length >= 80, `${TESTS.length}`);
-  for (const t of TESTS) for (const u of Object.keys(t.units)) assert.equal(readUnit(u), u, `${t.id} ${u}`);
+  for (const t of TESTS) for (const u of Object.keys(t.units || {})) assert.equal(readUnit(u), u, `${t.id} ${u}`);
 });
 test("units however they are written", () => {
   for (const [want, ...all] of [["mg/dL", "mg/dl", "MG/DL", "mg / dL"], ["µg/dL", "ug/dL", "mcg/dl", "μg/dL", "µg/dl"], ["10³/µL", "10^3/uL", "x10³/µL", "10*3/mmc", "migliaia/mmc", "K/uL", "x10^3/µl", "10e3/uL", "10^3/mm3", "mila/mmc"], ["10⁹/L", "10^9/L", "x 10^9/l", "10*9/L"], ["10⁶/µL", "10^6/uL", "milioni/mmc", "M/uL"], ["10¹²/L", "10^12/L"], ["/µL", "/mmc", "/mm3", "cell/µL"], ["U/L", "u/l", "UI/L", "IU/L", "UI/l"], ["µIU/mL", "uUI/ml", "µU/mL", "microU/mL"], ["mIU/L", "mUI/L", "mU/L"], ["mmol/L", "mmol/l"], ["mEq/L", "meq/l"], ["fL", "fl"], ["%"], ["mL/min/1.73m²", "ml/min/1.73 m2", "mL/min/1,73m^2"], ["mm/h", "mm/ora", "mm/1h"], ["mmol/mol"], ["mmHg", "mm Hg"], ["kg", "Kg"], ["bpm", "battiti/min"]])
@@ -43,7 +43,8 @@ test("published worked values", () => {
   }
 });
 test("every conversion works there and back", () => {
-  for (const t of TESTS) for (const a of Object.keys(t.units)) for (const b of Object.keys(t.units)) { const x = convert(t.id, convert(t.id, 7.3, a, b), b, a); assert.ok(Math.abs(x - 7.3) < 1e-9, `${t.id} ${a} ${b}`); }
+  const sure = (t) => Object.keys(t.units || {}).filter((u) => t.units[u] !== null);
+  for (const t of TESTS) for (const a of sure(t)) for (const b of sure(t)) { const x = convert(t.id, convert(t.id, 7.3, a, b), b, a); assert.ok(Math.abs(x - 7.3) < 1e-9, `${t.id} ${a} ${b}`); }
 });
 test("no conversion where there isn't a reliable one", () => {
   assert.equal(convert("lpa", 30, "mg/dL", "nmol/L"), null); assert.equal(convert("calcium", 5, "mEq/L", "mmol/L"), null); assert.equal(convert("glucose", 5, "mmol/L", "furlongs"), null); assert.equal(convert("nope", 5, "mg/dL", "mmol/L"), null); assert.equal(convert("nope", 5, "x", "x"), 5);
