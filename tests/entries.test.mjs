@@ -20,7 +20,7 @@ test("a blood test and its results are kept exactly as typed", () => {
 test("every kind of record", () => {
   const r = emptyRecords();
   for (const kind of Object.keys(E.KINDS)) save(r, lab({ id: kind, kind, place: "", date: "2019", text: kind === "note" ? "First line\nsecond" : "" }));
-  assert.deepEqual(live(r, "entry").map((e) => e.title), ["Blood test", "Measurement", "Scan report", "Visit", "Letter", "First line", "Vaccination"]);
+  assert.deepEqual(live(r, "entry").map((e) => e.title), ["Blood test", "Measurement", "Eye test", "Scan report", "Visit", "Letter", "First line", "Vaccination"]);
   E.saveHealth(r, { id: "c", type: "condition", name: " Asthma ", since: "2010", until: "", text: "" }, {}, { now }); E.saveHealth(r, { id: "m", type: "medication", name: "Vitamin D3", dose: "1000 IU", how: "daily", since: "", until: "", text: "" }, {}, { now }); E.saveHealth(r, { id: "a", type: "allergy", name: "Penicillin", reaction: "Rash", text: "" }, {}, { now });
   assert.equal(r.items.c.name, "Asthma"); assert.equal(r.items.m.dose, "1000 IU"); assert.equal(r.items.a.reaction, "Rash");
   assert.throws(() => E.saveHealth(r, { id: "x", type: "condition", name: "" }, {}, { now }), /name/); assert.throws(() => E.saveHealth(r, { id: "x", type: "condition", name: "A", since: "2020", until: "2019" }, {}, { now }), /before/);

@@ -8,6 +8,7 @@ import { view, NEAR } from "../viewer.js";
 import { app, records, change, returnTo } from "./frame.js";
 import { resultRow, openEntry, openTest } from "./rows.js";
 import { editEntry } from "./edit.js";
+import { eyesTable, fitsEyes } from "./eyes.js";
 import { mac } from "../mac.js";
 import { showLabel } from "./timeline.js";
 import { scanBox, isComputer, scansItself } from "./texts.js";
@@ -61,7 +62,7 @@ export function entryPage(id) {
     el("dl", { class: "facts" }, row("Date", `${dateText(e)}${e.kind === "lab" && e.dateIs === "report" ? " (date of the report)" : ""}`), e.dateIs !== "added" && row("Added", showDate(localDay(e.created))), row("Type", KINDS[e.kind] || KINDS.note), row(e.kind === "lab" ? "Lab" : "Place", e.place), row(e.kind === "vaccination" ? "Given by" : "Doctor", e.person),
       e.labels.length > 0 && row("Tags", el("span", { class: "tags" }, e.labels.map((l) => el("button", { type: "button", class: "tag", onclick: () => showLabel(l) }, l))))),
     e.text && el("p", { class: "text" }, e.text),
-    list.length > 0 && [el("h2", {}, count(list.length, "result")), el("ul", { class: "rows results" }, list.map((x) => { const t = testById(x.test, extra), li = resultRow({ name: x.name, sub: [t && t.name.toLowerCase() !== x.name.toLowerCase() ? t.name : null, x.note].filter(Boolean).join(". "), x, go: () => openTest(x.test) }); if (x.conflictOf) li.prepend(flag("Second version")), li.append(settle(x)); return li; }))],
+    list.length > 0 && [el("h2", {}, count(list.length, "result")), e.kind === "eye" && fitsEyes(list) ? eyesTable(list) : el("ul", { class: "rows results" }, list.map((x) => { const t = testById(x.test, extra), li = resultRow({ name: x.name, sub: [t && t.name.toLowerCase() !== x.name.toLowerCase() ? t.name : null, x.note].filter(Boolean).join(". "), x, go: () => openTest(x.test) }); if (x.conflictOf) li.prepend(flag("Second version")), li.append(settle(x)); return li; }))],
     el("div", { class: "ends pair" }, el("button", { type: "button", class: "main", onclick: () => editEntry(editable(records(), id)) }, "Edit"),
       sure("Delete", `This deletes the record${list.length ? ` and its ${count(list.length, "result")}` : ""} on all your devices.`, async () => { await app.keeper.save((x) => { deleteEntry(x, id, seen); }); return () => returnTo({ drop: true }); })),
     e.files?.length > 0 && [scanBox(scans.map((file) => ({ file, entry: id }))),

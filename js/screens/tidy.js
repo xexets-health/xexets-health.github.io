@@ -109,7 +109,7 @@ function table(id, w, { look, changed }) {
     const update = (s) => {
       tick.checked = s.use; tick.setAttribute("aria-label", `Save ${x.name || "this row"}`); node.classList.toggle("out", !s.use);
       const now = JSON.stringify([s.why, s.problem, s.unit, s.test?.id, s.use, x.accepted, x.own, x.choosing]); if (now === drawn) return; drawn = now;
-      const out = [], v = readValue(x.raw, x), chip = (label, go) => el("button", { type: "button", class: "chip", onclick: go }, label), set = (key, value) => { x[key] = value; cells[CELLS.findIndex((c) => c[0] === key)].value = value; edited(key); };
+      const out = [], v = readValue(x.raw, { ...x, test: s.test?.id }), chip = (label, go) => el("button", { type: "button", class: "chip", onclick: go }, label), set = (key, value) => { x[key] = value; cells[CELLS.findIndex((c) => c[0] === key)].value = value; edited(key); };
       const again = () => el("button", { type: "button", class: "plain", onclick: () => { delete x.own; delete x.test; x.choosing = true; x.edited = true; draw(); notes.querySelector("select")?.focus(); } }, "Change");
       if (s.unit) out.push(el("div", { class: "chips" }, `“${x.unit}” is unusual here.`, chip(`Use ${s.unit}`, () => set("unit", s.unit))));
       if (v.kind === "ask") out.push(el("div", { class: "chips" }, `How should “${x.raw}” be read?`, v.options.map((o) => chip(String(o), () => { x.decimal = [".", ","].find((c) => readValue(x.raw, { decimal: c }).number === o); x.edited = true; draw(); }))));

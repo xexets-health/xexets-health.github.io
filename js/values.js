@@ -47,8 +47,18 @@ function readings(raw, decimal) {
   return decimal ? (decimal === sep ? small : big) : [...small, ...big];
 }
 
-/** decimal: "," or "." settles a number that can be read two ways. */
-export function readValue(text, { decimal } = {}) {
+/** Eye tests: "+2" and "- 0,75" are strengths, "8/10" is a share, "plano" is none, and nothing goes into the thousands. */
+function eyeNumber(text, test) {
+  const t = text.trim().replace(/[\u2212–]/g, "-"), share = /^eye-(vision|corrected)/.test(test) && t.match(/^(\d{1,3})\s*\/\s*(\d{1,3})$/);
+  if (share) return Number(share[2]) ? Math.round((share[1] / share[2]) * 1000) / 1000 : null;
+  if (/^eye-(sphere|cylinder)/.test(test) && /^(plano?|neutro|piano)$/i.test(t)) return 0;
+  const m = t.match(/^([-+]?)\s*(\d{1,3}(?:[.,]\d{1,3})?)$/);
+  return m ? (m[1] === "-" ? -1 : 1) * Number(m[2].replace(",", ".")) || 0 : null;
+}
+/** decimal: "," or "." settles a number that can be read two ways. test: which test it is, as eye tests are written differently. */
+export function readValue(text, { decimal, test } = {}) {
+  const eye = test?.startsWith("eye-") ? eyeNumber(String(text), test) : null;
+  if (eye !== null) return { kind: "number", number: eye, sign: "", mark: "" };
   const [t, mark] = splitMark(String(text)), m = t.match(/^(<=|=<|>=|=>|[<>≤≥])?\s*(.*)$/s), sign = SIGNS[m[1]] || m[1] || "", found = readings(m[2], decimal);
   if (!found.length) return { kind: "text", mark };
   return found.length === 1 ? { kind: "number", number: found[0], sign, mark } : { kind: "ask", options: found, sign, mark };

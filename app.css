@@ -133,6 +133,8 @@ button.tag { min-height: 2.25rem; }
 .band { fill: var(--ground); shape-rendering: crispEdges; } .trend { stroke: var(--act); stroke-width: 2; }
 .dot { fill: var(--act); } .dot.flagged { fill: var(--bad); } .dot.open { fill: var(--sheet); stroke: var(--act); stroke-width: 2; } .dot.open.flagged { stroke: var(--bad); }
 .chart { display: block; width: 100%; height: auto; } .chart text { fill: var(--soft); font-size: 12px; } .grid { stroke: var(--line); }
+.eye-row { display: grid; grid-template-columns: minmax(0, 1.3fr) 1fr 1fr; gap: .5rem .75rem; align-items: center; padding: .4rem 0; } .eye-row + .eye-row { border-top: 1px solid var(--line); } .eye-row .hint { display: block; } .eye-row input { width: 100%; min-width: 0; }
+.eye-table th[scope=row] { font-weight: 400; }
 .values { width: 100%; margin: 1rem 0; border-collapse: collapse; }
 .values th { font-size: .875rem; font-weight: 600; color: var(--soft); text-align: left; } .values th, .values td { padding: .4rem .5rem .4rem 0; border-top: 1px solid var(--line); vertical-align: top; }
 .values thead th { border: 0; } .values .plain { min-height: 0; padding: 0; font-weight: 500; text-align: left; }

@@ -9,6 +9,7 @@ import { app, records, sections, formPage, returnTo, back, visit, roomy } from "
 import { begin, touch, forget, finish, isDirty, isOpen, newId } from "./draft.js";
 import { openEntry } from "./rows.js";
 import { size } from "./entry.js";
+import { eyesField, fitsEyes } from "./eyes.js";
 import { healthPage, PLURAL } from "./health.js";
 import { readAll, applyReading, withoutFile, unused } from "./read.js";
 import { StopError } from "../reading.js";
@@ -17,8 +18,8 @@ import { settle } from "../waiting.js";
 import { samePerson, rememberPatients } from "../tidy.js";
 import { findText, isComputer } from "./texts.js";
 
-const PLACE = { lab: "Lab", measure: null, note: null }, PERSON = { visit: "Doctor", scan: "Doctor", letter: "From", vaccination: "Given by" }, SUGGESTED_TAGS = 8;
-const HINTS = { lab: "Values from a lab report", measure: "Blood pressure, weight, temperature", scan: "X-ray, ultrasound, MRI", visit: "What was said and decided", letter: "From a doctor or hospital", note: "Anything else", vaccination: "Vaccine and date" };
+const PLACE = { lab: "Lab", eye: "Optician or clinic", measure: null, note: null }, PERSON = { visit: "Doctor", eye: "Doctor", scan: "Doctor", letter: "From", vaccination: "Given by" }, SUGGESTED_TAGS = 8;
+const HINTS = { lab: "Values from a lab report", measure: "Blood pressure, weight, temperature", eye: "Glasses, vision, eye pressure", scan: "X-ray, ultrasound, MRI", visit: "What was said and decided", letter: "From a doctor or hospital", note: "Anything else", vaccination: "Vaccine and date" };
 const today = () => showDate(localDay(new Date()));
 const emptyRow = () => ({ id: newId(), name: "", raw: "", unit: "", range: "", note: "" });
 const isBlank = (x) => ![x.name, x.raw, x.unit, x.range, x.note].some((v) => String(v ?? "").trim());
@@ -171,7 +172,7 @@ function resultsField(d) {
     let drawn = "";
     function check(full) {
       if (full) refit();
-      const out = [], t = x.choosing ? null : test(), v = x.raw.trim() ? readValue(x.raw, x) : null;
+      const out = [], t = x.choosing ? null : test(), v = x.raw.trim() ? readValue(x.raw, { ...x, test: t?.id }) : null;
       if (x.name.trim() && !t) {
         const f = found(), options = f.options || (x.choosing && f.test ? [f.test] : []), rest = [...TESTS, ...extra.tests].filter((o) => !options.includes(o)).sort((a, b) => a.name.localeCompare(b.name));
         const c = choice("Which test is this?", [["", "Choose…"], ...options.map((o) => [o.id, `${o.name}${o.id === f.usual ? " (as last time)" : ""}`]), ["own", `Keep “${x.name.trim()}” as my own test`], ...(f.options && !x.choosing ? [] : rest.map((o) => [o.id, longName(o)]))], x.own ? "own" : "", (id) => { delete x.own; delete x.test; delete x.choosing; if (id === "own") x.own = true; else if (id) x.test = id; touch(); if (id && id !== "own" && !x.unit) { x.unit = unit.input.value = usualUnit(id, d.place); x.suggested = !!x.unit; } check(true); value.input.focus(); });
@@ -273,7 +274,7 @@ export function editEntry(d, message, { read = false, pick = "" } = {}) {
   let accepted = "", since = 0, f = null;
   const button = () => f.querySelector(":scope > .main");
   begin(d, { changed: !!message || again, touched: () => { if (accepted) { accepted = ""; warnings.replaceChildren(); button().textContent = "Save"; } } });
-  const hasResults = d.values || (!d.quick && (kind === "lab" || kind === "measure")) || d.results.some((x) => !isBlank(x)), results = hasResults && resultsField(d), tags = tagsField(d), files = filesField(d, read), first = d.quick || ["lab", "scan", "letter", "visit"].includes(kind);   // a document usually comes first there
+  const hasResults = d.values || (!d.quick && ["lab", "measure", "eye"].includes(kind)) || d.results.some((x) => !isBlank(x)), results = hasResults && (kind === "eye" && fitsEyes(d.results) ? eyesField(d, touch) : resultsField(d)), tags = tagsField(d), files = filesField(d, read), first = d.quick || ["lab", "eye", "scan", "letter", "visit"].includes(kind);   // a document usually comes first there
   const date = bind(d, "date", "Date", { hint: "Day first: 3/2/2024. A month (2/2024) or a year is fine too. Without one, the day you add it is used.", placeholder: "", autocapitalize: "none" });
   date.input.addEventListener("change", () => results?.recheck?.());
   const place = PLACE[kind] === null && !d.place ? null : bind(d, "place", PLACE[kind] || "Place", { list: "places" }), person = PERSON[kind] || d.person ? bind(d, "person", PERSON[kind] || "Doctor") : null;
@@ -281,7 +282,7 @@ export function editEntry(d, message, { read = false, pick = "" } = {}) {
   const title = bind(d, "title", kind === "vaccination" ? "Vaccine" : "Title", { hint: kind === "vaccination" ? null : "Optional. Without one, the app makes one from what you type." });
   const type = (d.from || d.review || d.quick || exists) && choice("Type", Object.entries(KINDS), kind, (v) => { d.kind = v; touch(); editEntry(d); }).node, wide = d.review && roomy(), whole = d.review && el("div", {});
   const fields = el("div", {}, datalist("places", known), d.review && reviewNotice(d), d.review && !wide && el("details", { ontoggle: (e) => { if (e.target.open) beside.show(); } }, el("summary", {}, "Show the whole document"), whole), !d.quick && type, first && files.node, kind === "note" && !d.quick ? [title.node, text.node, date.node] : [title.node, date.node,
-    kind === "lab" && choice("This is the date of", [["sample", "The sample"], ["report", "The report"]], d.dateIs || "sample", (v) => { d.dateIs = v; touch(); }).node], d.quick && type, place?.node, person?.node, results?.node || ((d.quick || exists) && el("button", { type: "button", class: "second", onclick: () => { d.values = true; touch(); editEntry(d); document.querySelector(".result input")?.focus(); } }, "Type in values")), (kind !== "note" || d.quick) && text.node, !first && files.node, tags.node);
+    kind === "lab" && choice("This is the date of", [["sample", "The sample"], ["report", "The report"]], d.dateIs || "sample", (v) => { d.dateIs = v; touch(); }).node], d.quick && type, place?.node, person?.node, results?.node || ((d.quick || exists) && el("button", { type: "button", class: "second", onclick: () => { d.values = true; touch(); editEntry(d); document.querySelector(".result input, .eyes input")?.focus(); } }, "Type in values")), (kind !== "note" || d.quick) && text.node, !first && files.node, tags.node);
   f = moveOnReturn(form("Save", async () => {
     tags.commit(); results?.recheck?.();
     if (files.sending.size) throw new Error("A file is still being sent. Wait until it's done.");
@@ -291,7 +292,7 @@ export function editEntry(d, message, { read = false, pick = "" } = {}) {
     if (kind === "note" && !d.text.trim() && !d.title.trim() && !d.files.length) throw new Error("Write something first.");
     if (kind === "vaccination" && !d.title.trim()) throw new Error("Which vaccine was it?");
     const now = records(), trial = structuredClone(now), draft = { ...d, results: d.results.filter((x) => !isBlank(x)) };
-    if (kind === "lab" && !draft.results.length && !d.files.length && !d.text.trim()) throw new Error("Add at least one result, a file or a note.");
+    if ((kind === "lab" || kind === "eye") && !draft.results.length && !d.files.length && !d.text.trim()) throw new Error("Add at least one result, a file or a note.");
     saveEntry(trial, draft, d.seen);
     const e = trial.items[d.id], odd = resultsOf(trial, d.id).filter((x) => x.changed !== now.items[x.id]?.changed && !x.conflictOf).flatMap((x) => checkResult(now, { ...x, date: e.date }).filter((w) => !w.info).map((w) => `${x.name}, ${x.raw}${x.unit ? ` ${x.unit}` : ""}: ${w.text}`)), key = JSON.stringify(odd);
     if (odd.length && accepted === key && Date.now() - since < 700) return;   // too soon to have been read

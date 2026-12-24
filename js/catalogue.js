@@ -18,6 +18,19 @@ const MASS = { "mg/dL": 1, "g/L": 0.01 }, NG = { "ng/mL": 1, "µg/L": 1 }, PG = 
 /** Tests with a positive or negative answer, or a different unit in every lab. */
 const ANY = (rows) => rows.map(([id, name, names]) => [id, name, names]);
 
+const DPT = { "D": 1, "dpt": 1, "diottrie": 1, "": 1 };
+/** One line of an eye test. signs: needs a minus or a slash. least, most: anything beyond is questioned. */
+export const EYE_LINES = [
+  { id: "eye-vision", label: "Vision without glasses", hint: "10/10 or 1.0", names: "Visus naturale|Visus senza correzione|Visus sc|Acuità visiva naturale|Acuità visiva senza correzione|Uncorrected visual acuity|UCVA", unit: "", units: RATIO, signs: true, least: 0, most: 2.5 },
+  { id: "eye-sphere", label: "Sphere", names: "Sfera|Sfero|SPH|SF", unit: "D", units: DPT, signs: true, least: -30, most: 30 },
+  { id: "eye-cylinder", label: "Cylinder", names: "Cilindro|CYL|CIL", unit: "D", units: DPT, signs: true, least: -12, most: 12 },
+  { id: "eye-axis", label: "Axis", names: "Asse|AX", unit: "°", units: { "°": 1, "": 1 }, least: 0, most: 180 },
+  { id: "eye-add", label: "Addition for reading", names: "Addizione|ADD|Near addition|Addizione per vicino", unit: "D", units: DPT, least: 0, most: 5 },
+  { id: "eye-corrected", label: "Vision with glasses", hint: "10/10 or 1.0", names: "Visus corretto|Visus con correzione|Visus cc|Acuità visiva corretta|Acuità visiva con correzione|Best corrected visual acuity|Corrected visual acuity|BCVA", unit: "", units: RATIO, signs: true, least: 0, most: 2.5 },
+  { id: "eye-pressure", label: "Eye pressure", names: "Intraocular pressure|Pressione intraoculare|Pressione oculare|Tono oculare|Tonometria|IOP", unit: "mmHg", units: { "mmHg": 1 }, least: 3, most: 70 },
+];
+export const EYES = [{ id: "r", label: "Right", words: ["right eye", "OD", "occhio destro"] }, { id: "l", label: "Left", words: ["left eye", "OS", "OSN", "occhio sinistro"] }];
+
 export const TESTS = [
   ...T("Blood count", "blood", [
     ["haemoglobin", "Haemoglobin", "Hemoglobin|Emoglobina|Hb|HGB", GDL],
@@ -179,6 +192,8 @@ export const TESTS = [
     ["pulse", "Pulse", "Heart rate|Frequenza cardiaca|Battito cardiaco", { "bpm": 1 }], ["weight", "Weight", "Body weight|Peso|Peso corporeo", { "kg": 1 }],
     ["height", "Height", "Altezza|Statura", { "cm": 1 }], ["bmi", "BMI", "Body mass index|Indice di massa corporea|IMC", { "kg/m²": 1 }], ["waist", "Waist", "Circonferenza vita|Girovita|Waist circumference", { "cm": 1 }], ["temperature", "Temperature", "Temperatura|Temperatura corporea|Body temperature", { "°C": 1 }], ["spo2", "Oxygen saturation", "Saturazione ossigeno|Saturazione|SpO2|SatO2|Saturazione di ossigeno", PCT],
   ]),
+  ...T("Eyesight", "eyes", [...EYE_LINES.flatMap((l) => EYES.map((e) => [`${l.id}-${e.id}`, `${l.label}, ${e.words[0]}`, [l.label, ...l.names.split("|")].flatMap((n) => e.words.flatMap((w) => [`${n} ${w}`, `${w} ${n}`])).join("|"), l.units])),
+    ["eye-pd", "Pupillary distance", "Interpupillary distance|Distanza interpupillare|Distanza pupillare", { "mm": 1 }]]),
 ];
 export const GROUPS = [...new Set(TESTS.map((t) => t.group)), "Other"];
 

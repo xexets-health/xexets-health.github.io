@@ -1,9 +1,9 @@
 // The kinds of record, what makes one valid, and every change to them. Values are kept exactly as typed; readings are worked out when shown.
 import { putItem, deleteItem } from "./records.js";
 import { readValue, readRange, flagOf, readDate, showDate } from "./values.js";
-import { plainName, matchTest, testById, readUnit, convert } from "./catalogue.js";
+import { plainName, matchTest, testById, readUnit, convert, EYE_LINES } from "./catalogue.js";
 
-export const KINDS = { lab: "Blood test", measure: "Measurement", scan: "Scan report", visit: "Visit", letter: "Letter", note: "Note", vaccination: "Vaccination" };
+export const KINDS = { lab: "Blood test", measure: "Measurement", eye: "Eye test", scan: "Scan report", visit: "Visit", letter: "Letter", note: "Note", vaccination: "Vaccination" };
 export const HEALTH = { allergy: "Allergy", medication: "Medication", condition: "Condition" };
 const FIELDS = ["kind", "date", "dateIs", "title", "labels", "place", "person", "text", "files"], RESULT = ["entry", "order", "test", "name", "raw", "decimal", "unit", "range", "note", "origin", "at"];
 const HEALTH_FIELDS = { allergy: ["name", "reaction", "text"], medication: ["name", "dose", "how", "since", "until", "text"], condition: ["name", "since", "until", "text"] };
@@ -130,9 +130,8 @@ function readRow(x, extra) {
   const name = tidy(x.name), raw = tidy(x.raw);
   if (!name) throw new Error(`Add the name of the test for “${raw || tidy(x.unit) || tidy(x.range)}”.`);
   if (!raw) throw new Error(`${name} needs a value. Clear the row if you don't want it.`);
-  const v = readValue(raw, x);
+  const found = matchTest(name, x.unit, extra).test, id = x.own ? null : x.test && testById(x.test, extra) ? x.test : found?.id, v = readValue(raw, { ...x, test: id });
   if (v.kind === "ask") throw new Error(`${name}: is “${raw}” ${v.options.join(" or ")}?`);
-  const found = matchTest(name, x.unit, extra).test, id = x.own ? null : x.test && testById(x.test, extra) ? x.test : found?.id;
   if (!id && !x.own) throw new Error(`${name}: choose which test this is.`);
   const { parts, ...at } = x.at || {};   // the columns are only for the picture
   return { ...pick(x, ["id", "decimal"]), ...(x.at && { at }), name, raw, unit: tidy(x.unit), range: tidy(x.range), note: tidy(x.note), origin: x.origin || "typed", test: id, own: !id, learn: !!id && found?.id !== id };
@@ -185,6 +184,8 @@ export function checkResult(r, result) {
   if (items(r, "result").some((x) => x.entry === result.entry && x.test === result.test && x.id !== result.id && !x.conflictOf)) add("twice", "This test is in the report more than once. Check that each is the right test, for example blood or urine.");
   if (value.kind === "text" && range && /\d/.test(result.raw)) add("text", "This can't be read as a number, so it won't be flagged or shown in the trend. Units go in their own box.");
   if (value.kind !== "number") return out;
+  const eye = EYE_LINES.find((l) => result.test === `${l.id}-r` || result.test === `${l.id}-l`);
+  if (eye) { if (value.number < eye.least || value.number > eye.most) add("eye", `${value.number} isn't possible here. Is a comma missing?`); return out; }
   if (range && ((range.high > 0 && value.number > FAR * range.high) || (range.low > 0 && value.number < range.low / FAR))) add("range", "This is very far from the lab's range. Check the decimal comma.");
   if (flagOf({ value, range }).disagrees) add("mark", "The lab's mark and its range don't agree. The mark will be shown.");
   const others = items(r, "result").filter((x) => x.test === result.test && x.entry !== result.entry && !x.conflictOf).map((x) => ({ date: entryById(r, x.entry)?.date || "", v: readValue(x.raw, x), unit: x.unit })).filter((x) => x.v.kind === "number");

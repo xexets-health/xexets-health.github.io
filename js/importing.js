@@ -23,7 +23,7 @@ export function dayOf(title, created, now = new Date()) {
   return written;
 }
 /** What the title says it is. The text isn't asked: a word in passing would mislead. */
-export const kindOfTitle = (title) => (LAB.test(title) ? "lab" : kindOfText(title));
+export const kindOfTitle = (title) => (kindOfText(title) !== "eye" && LAB.test(title) ? "lab" : kindOfText(title));
 
 export const imported = (r, key) => { const m = r.items[MARK + key]; return !!(m && !m.deleted && entryById(r, m.value.entry)); };
 

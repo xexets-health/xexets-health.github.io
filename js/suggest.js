@@ -83,7 +83,7 @@ function testFor(name, unit, section, extra) {
 }
 const decimals = (s) => (String(s).match(/\d+(?:[.,]\d+)?/g) || []).map((n) => (n.match(/[.,](\d+)/)?.[1] || "").length);
 function judge(row, words, sure, extra, doubt) {
-  const why = [...doubt], value = readValue(row.raw), known = { items: { ...Object.fromEntries((extra.tests || []).map((t) => [t.id, { ...t, type: "test" }])), sex: { type: "setting", id: "sex", value: extra.sex || "" } } };
+  const why = [...doubt], value = readValue(row.raw, { test: row.test || undefined }), known = { items: { ...Object.fromEntries((extra.tests || []).map((t) => [t.id, { ...t, type: "test" }])), sex: { type: "setting", id: "sex", value: extra.sex || "" } } };
   if (!row.test) why.push("Choose which test this is.");
   if (!row.test && row.unit && !isUnit(row.unit)) why.push(`The app doesn't know the unit “${row.unit}”.`);
   if (value.kind === "ask") why.push(`“${row.raw}” can be read two ways.`);
@@ -208,7 +208,7 @@ function patientOf(lines) {
   return whole || (last && first ? `${last} ${first}` : "");
 }
 const PLACE = /laborator|clinic|ospedal|hospital|\bcentro\b|\bcentre\b|studio|casa di cura|irccs|poliambulator|medical/;
-const KINDS = [["letter", /^(dear|gentile|egregi)|cordiali saluti|distinti saluti|yours (sincerely|faithfully)|kind regards/m], ["scan", /risonanza|\brmn?\b|\btac\b|\btc\b|radiografi|ecografi|\brx\b|\bmri\b|x-?ray|ultrasound|\bct scan|mammogra|densitometr/], ["vaccination", /vaccin/], ["visit", /\bvisita\b|\bvisit\b|anamnesi|outpatient/]];
+const KINDS = [["letter", /^(dear|gentile|egregi)|cordiali saluti|distinti saluti|yours (sincerely|faithfully)|kind regards/m], ["eye", /\bvisus\b|optometri|\besam[ei] (?:della )?vista\b|\brefrazione\b|\beye ?(?:test|exam)|\bsight test|prescrizione (?:degli |di |delle )?(?:occhiali|lenti)|visual acuity|acuita visiva/], ["scan", /risonanza|\brmn?\b|\btac\b|\btc\b|radiografi|ecografi|\brx\b|\bmri\b|x-?ray|ultrasound|\bct scan|mammogra|densitometr/], ["vaccination", /vaccin/], ["visit", /\bvisita\b|\bvisit\b|anamnesi|outpatient/]];
 
 export const kindOfText = (text) => KINDS.find(([, re]) => re.test(plain(text)))?.[0] || "note";
 /** extra: what the user has taught the app, from extras(records). Nothing here is saved. */
