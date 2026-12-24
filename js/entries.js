@@ -180,7 +180,7 @@ export function checkResult(r, result) {
   const out = [], add = (code, text, info = false) => out.push({ code, text, info }), extra = extras(r), t = testById(result.test, extra), unit = readUnit(result.unit), value = readValue(result.raw, result), range = readRange(result.range, { decimal: result.decimal, sex: extra.sex });
   if (t?.units && unit && !(unit in t.units)) add("unit", `The app doesn't know “${tidy(result.unit)}” for ${t.name}. It will be kept, but shown apart from other units.`);
   if (t?.units && !unit && value.kind === "number" && !("" in t.units)) add("no-unit", "There's no unit, so this can't be compared with other results.");
-  if (tidy(result.range) && !range) add("no-range", "The app can't read this range, so it won't flag the value itself.", true);
+  if (tidy(result.range) && !range && tidy(result.range).toLowerCase() !== tidy(result.raw).toLowerCase()) add("no-range", "The app can't read this range, so it won't flag the value itself.", true);
   if (items(r, "result").some((x) => x.entry === result.entry && x.test === result.test && x.id !== result.id && !x.conflictOf)) add("twice", "This test is in the report more than once. Check that each is the right test, for example blood or urine.");
   if (value.kind === "text" && (range || result.test === "urine-volume") && /\d/.test(result.raw)) add("text", "This can't be read as a number, so it won't be flagged or shown in the trend. Units go in their own box.");
   if (value.kind !== "number") return out;

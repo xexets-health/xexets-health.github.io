@@ -57,7 +57,7 @@ export async function start(t) {
   server = createServer((q, r) => { const p = join(root, new URL(q.url, "http://x").pathname.replace(/\/$/, "/index.html")); if (!p.startsWith(root) || !existsSync(p)) { r.writeHead(404); return r.end(); } r.writeHead(200, { "Content-Type": types[p.split(".").pop()] || "text/plain" }); r.end(readFileSync(p)); });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   profile = mkdtempSync(join(tmpdir(), "screens-"));
-  browser = spawn(bin, ["--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+  browser = spawn(bin, ["--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--hide-scrollbars", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
   port = await new Promise((ok, no) => { let s = ""; browser.stderr.on("data", (d) => { s += d; const m = s.match(/127\.0\.0\.1:(\d+)\/devtools/); if (m) ok(m[1]); }); setTimeout(() => no(new Error("browser didn't start")), 15000).unref(); });
   t.after(async () => { const gone = new Promise((r) => browser.once("exit", r)); browser.kill(); server.close(); server.closeAllConnections(); await gone; rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); });
 }

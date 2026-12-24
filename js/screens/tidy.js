@@ -9,7 +9,7 @@ import { combine } from "../waiting.js";
 import { view } from "../viewer.js";
 import { mac } from "../mac.js";
 import { app, sections, records, visit, goTo, goBack, isWide } from "./frame.js";
-import { applyReading, readOne } from "./read.js";
+import { applyReading, readOne, rowOfLine } from "./read.js";
 import { editEntry } from "./edit.js";
 import { openEntry } from "./rows.js";
 import { quickLook } from "./entry.js";
@@ -125,11 +125,28 @@ function table(id, w, { look, changed }) {
     };
     return { x, node, update };
   }
-  function draw() { states().forEach((s, i) => rows[i].update(s)); changed(); }
-  const left = el("div", {}), drawLeft = () => left.replaceChildren(...(w.left.length ? [el("details", {}, el("summary", {}, `${count(w.left.length, "line")} the app couldn't make out`), el("ul", { class: "lines" }, w.left.map((l) => el("li", {}, el("span", { onmouseenter: () => look(l.at) }, l.text), el("button", { type: "button", class: "plain", onclick: () => { const x = { id: `${id}-${l.id}`, name: "", raw: l.text, unit: "", range: "", note: "", origin: "typed", at: l.at, why: [], edited: true, accepted: false }; w.left = w.left.filter((y) => y !== l); w.rows.push(x); add(x); drawLeft(); draw(); move(w.rows.length - 1, "name"); } }, "Add as a row")))))] : []));
+  function draw() { const list = states(); list.forEach((s, i) => rows[i].update(s)); drawTogether(list); changed(); }
+  const left = el("div", {}), together = el("div", { class: "pair" }), more = (label, go, cls = "plain") => el("button", { type: "button", class: cls, onclick: go }, label);
+  /** Lines left over become rows, filled in as far as possible. None of them is saved without a yes. */
+  const take = (list) => {
+    const n = w.rows.length; w.left = w.left.filter((l) => !list.includes(l));
+    for (const l of list) { const x = { ...rowOfLine(l), id: `${id}-${l.id}`, origin: "typed", accepted: l.parts ? undefined : false }; w.rows.push(x); add(x); }
+    drawLeft(); draw(); move(n, list[0].parts ? "raw" : "name");
+  };
+  const lines = (list) => el("ul", { class: "lines" }, list.map((l) => el("li", {}, el("span", { onmouseenter: () => look(l.at) }, l.text), more("Add as a row", () => take([l])))));
+  function drawLeft() {
+    const likely = w.left.filter((l) => l.parts), other = w.left.filter((l) => !l.parts);
+    left.replaceChildren(...[likely.length > 0 && el("details", { open: "" }, el("summary", {}, `${count(likely.length, "line")} may be ${likely.length === 1 ? "a result" : "results"}`), likely.length > 1 && more(`Add all ${likely.length} as rows`, () => take(likely), "second"), lines(likely)),
+      other.length > 0 && el("details", {}, el("summary", {}, `${count(other.length, "other line")} with numbers, such as dates and addresses`), lines(other))].filter(Boolean));
+  }
+  /** What can be settled for several rows at once. */
+  function drawTogether(list) {
+    const named = w.rows.filter((x, i) => !list[i].test && !x.own && !x.choosing && x.name.trim() && !matchTest(x.name, x.unit, extra).options), out = w.rows.filter((x, i) => !list[i].use && !list[i].problem && !x.choosing);
+    together.replaceChildren(...[named.length > 1 && more(`Keep ${named.length} unknown names as my own tests`, () => { for (const x of named) x.own = true; draw(); }), out.length > 1 && more(`Tick all ${out.length} rows left out`, () => { for (const x of out) x.accepted = true; draw(); })].filter(Boolean));
+  }
   const add = (x) => { const o = row(x); rows.push(o); box.append(o.node); };
   w.rows.forEach(add); drawLeft();
-  return { node: el("div", { class: "values-found" }, names, w.rows.length > 0 && el("div", { class: "found-row found-head", "aria-hidden": "true" }, el("span"), CELLS.map(([, l]) => el("span", {}, l))), box, left), draw, used: () => { const s = states(); return w.rows.map((x, i) => ({ ...x, ...(s[i].test && { test: s[i].test.id }), use: s[i].use })).filter((x) => x.use); } };
+  return { node: el("div", { class: "values-found" }, names, w.rows.length > 0 && el("div", { class: "found-row found-head", "aria-hidden": "true" }, el("span"), CELLS.map(([, l]) => el("span", {}, l))), box, together, left), draw, used: () => { const s = states(); return w.rows.map((x, i) => ({ ...x, ...(s[i].test && { test: s[i].test.id }), use: s[i].use })).filter((x) => x.use); } };
 }
 
 // ------------------------------------------------------------------ one record

@@ -8,12 +8,18 @@ const textOf = (words) => words.map((w) => w.t).join(" "), SURE = 80, FAR = 0.05
 const middle = (l) => l.words.length && l.words.reduce((n, w) => n + w.y + w.h / 2, 0) / l.words.length;
 
 // ------------------------------------------------------------------ the page as a table
-const ROLES = [["old", /\bprec(ed\p{L}*)?\b|previous|\bprior|storic[oi]|\blast\b|\bultim[oaie]\b/u], ["skip", /^(metod[oi]|method|note?|comment[oi]?|codice|code|campione|specimen)\b/], ["range", /riferimento|intervall|\brange\b|reference|normal|limiti/], ["unit", /^(unita\b|u\.? ?m\.?$|units?\b)/], ["result", /^(risultat|esito|results?\b|valor[ei]$|values?$)/], ["mark", /^(flag|segno|asterisco|\*)$/], ["name", /^(esam[ei]\b|analisi|tests?\b|parametr|analit|determinazion|prova\b|investigation|analyte|descrizione|description|component)/]];
-const DAY = /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}$/;   // a date as a heading: results from another day
+const ROLES = [["old", /\bprec(ed\p{L}*)?\b|previous|\bprior|storic[oi]|\blast\b|\bultim[oaie]\b/u], ["low", /^(min(im[oi])?\.?$|low(er)?\b|inferiore$|limite inf)/], ["high", /^(max\.?$|massim[oi]$|high\b|upper\b|superiore$|limite sup)/], ["skip", /^(metod[oi]|method|note?|comment[oi]?|codice|code|campione|specimen)\b/], ["range", /riferimento|intervall|\brange\b|reference|normal|limiti/], ["unit", /^(unita\b|u\.? ?m\.?$|units?\b)/], ["result", /^(risultat|misura(to)?$|esito|results?\b|valor[ei]$|values?$)/], ["mark", /^(flag|segno|asterisco|\*)$/], ["name", /^(esam[ei]\b|analisi|tests?\b|parametr|analit|determinazion|prova\b|investigation|analyte|descrizione|description|component)/]];
+const DAY = /^\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}(?: \d{1,2}[:.]\d{2})?$/;   // a date as a heading: results from another day
 const LONE = /^[([]?(uomo|uomini|maschi[oe]?|donn[ae]|femmin[ae]|males?|females?|men|women|m|f)[)\]]?\s*[:.=]?$/i;
 const both = (t) => rangeFor(t, { sex: "M" }) !== t && rangeFor(t, { sex: "F" }) !== t;
-const roleOf = (t) => ROLES.find(([, re]) => re.test(plain(t)))?.[0];
-const MARK = /^(\*+|[↑↓]+|H{1,2}|L{1,2})$/, NOTE = /^(metod[oi]|method|not[ae]\b|campione|sample|commento|comment)/, PAGE_NUMBER = /\b(pagina|page|pag\.?)\s*\d/;
+// Some PDFs have characters nobody sees stuck to a heading: ".Esame".
+const roleOf = (t) => { const p = plain(t), bare = p.replace(/^[^\p{L}]+(?=\p{L}{2})/u, ""); return ROLES.find(([, re]) => re.test(bare))?.[0]; };
+/** Which of these headings is the latest day? -1 if that isn't certain. */
+function latest(cells) {
+  const at = cells.map((c) => { if (!DAY.test(c.text)) return 0; const [d, m, y] = c.text.split(" ")[0].split(/[/.-]/).map(Number); return (y < 100 ? 2000 + y : y) * 10000 + m * 100 + d; }), top = Math.max(...at);
+  return top && at.filter((x) => x === top).length === 1 ? at.indexOf(top) : -1;
+}
+const MARK = /^(\*+|[↑↓]+|H{1,2}|L{1,2})$/, NOTE = /^(metod[oi]|method|not[ae]\b|campione|sample|commento|comment)/, PAGE_NUMBER = /\b(pagina|page|pag\.?)[\s:]*\d/;
 
 /** A line's words, parted where the space between them is as wide as between columns. */
 function cellsOf(words, h, page) {
@@ -32,7 +38,11 @@ function cellsOf(words, h, page) {
 /** The columns named by a heading line, in one or more groups side by side. A heading the app doesn't know is kept as "other". */
 function columnsOf(cells) {
   const cols = cells.map((c) => ({ role: roleOf(c.text) || (DAY.test(c.text) ? "old" : "other"), x: c.x, right: c.right, text: c.text })), known = cells.filter((c) => roleOf(c.text));
-  if (known.length < 2 || known.length < cells.length / 2 || !cols.some((c) => c.role === "result")) return null;
+  // Results of several days beside each other: the latest day's are this report's.
+  const days = cells.filter((c) => DAY.test(c.text)).length, now = days && cols[0].role === "name" && days + known.length === cells.length && cells.length > 2 && !cols.some((c) => c.role === "result") ? latest(cells) : -1;
+  if (now >= 0) Object.assign(cols[now], { role: "result", day: cells[now].text.split(" ")[0] });
+  else if (known.length < 2 || known.length < cells.length / 2 || !cols.some((c) => c.role === "result")) return null;
+  if (!cols.some((c) => c.role === "name") && cols[0].role === "other" && cols[1].role !== "other") cols[0].role = "name";   // the tests' names, whatever that column is called
   const groups = [];
   for (const c of cols) if (!groups.length || (c.role === "name" && groups.at(-1).some((x) => x.role === "result"))) groups.push([c]); else groups.at(-1).push(c);
   return groups;
@@ -67,6 +77,56 @@ function guess(cells, extra) {
   }
   if (!out.result || !(out.unit || out.range || matchTest(name.text, "", extra).test || matchTest(name.text, "", extra).options)) return null;
   return numbers > 1 ? "unsure" : out;
+}
+
+// ------------------------------------------------------------------ a line by its words alone
+const VALUE = /^(?:<=|>=|[<>≤≥])?[-+]?\d(?:[\d.,]*\d)?$/, SIGN = /^(?:<=|>=|[<>≤≥])$/, NOT_A_NAME = /(?:^|\s)(?:inferiore|superiore|minore|maggiore|sotto|sopra|oltre|fino|almeno|tra|fra|da|a|al|di|del|circa|n\.?|tel\.?|fax|than|to|below|above|under|over|least|about|for|of)$/i;
+/** Name, value, unit and range in one line, whatever the space between them. rest: what wasn't understood. null if it doesn't look like a result. */
+function byWords(text, extra) {
+  const t = text.replace(/[.…_]{3,}/g, " ").trim().replace(/^\d{3,8}\s+(?=\p{L})/u, "").split(/\s+/), size = (i) => (VALUE.test(t[i]) ? 1 : SIGN.test(t[i]) && /^\d/.test(t[i + 1] || "") && VALUE.test(t[i + 1]) ? 2 : 0);
+  let at = null;
+  for (let i = 1; i < t.length; i++) {   // "CA 125 12": the longest name the app knows
+    if (!size(i)) continue;
+    const name = t.slice(0, i).join(" ").replace(/[\s:]+$/, ""), m = matchTest(name, "", extra), known = !!(m.test || m.options);
+    if (/\p{L}{2}/u.test(name) && (!at || known)) at = { i, name, known };
+  }
+  if (!at || at.i > 10 || NOT_A_NAME.test(at.name)) return null;
+  let n = at.i + size(at.i); const raw = t.slice(at.i, n), rest = [], out = { unit: "", range: "" };
+  while (n < t.length) {
+    const upTo = (k) => t.slice(n, n + k).join(" "), room = Math.min(t.length - n, 24), ks = Array.from({ length: room }, (_, k) => k + 1);
+    let k = MARK.test(t[n]) && !rest.length && !out.unit && !out.range ? 1 : 0;
+    if (k) { raw.push(t[n]); n++; continue; }
+    if (!out.unit && (k = [2, 1].find((x) => x <= room && isUnit(upTo(x))) || (/^[\p{L}µ][^\s\d]*\/\p{L}+$/u.test(t[n]) ? 1 : 0))) { out.unit = upTo(k); n += k; continue; }
+    if (!out.range && (k = ks.findLast((x) => bySex(upTo(x))) || ks.find((x) => readRange(upTo(x))))) { out.range = upTo(k).replace(/^[([]\s*(.*?)\s*[)\]]$/, "$1"); n += k; continue; }
+    rest.push(t[n++]);
+  }
+  return at.known || isUnit(out.unit) || (out.range && out.unit) ? { name: at.name, raw: raw.join(" "), ...out, known: at.known, rest: rest.join(" ") } : null;
+}
+/** The same as columns, if nothing in the line is left open. */
+function asColumns(x) {
+  if (!x || /\d/.test(x.rest) || !(x.known ? x.unit || x.range : isUnit(x.unit) && x.range)) return null;
+  return { name: [{ text: x.name }], result: [{ text: x.raw }], ...(x.unit && { unit: [{ text: x.unit }] }), ...(x.range && { range: [{ text: x.range }] }) };
+}
+/** "92 mg/dL" as a value, or "70 - 100 mg/dL" as a range, when the unit has no column of its own. */
+function takeUnit(row) {
+  if (row.unit) return row;
+  const v = row.raw.match(/^((?:<=|>=|[<>≤≥])?\s*[-+]?\d[\d.,]*(?:\s*\*+)?)\s*([^\d\s*.,].*?)(\s*\*+)?$/);
+  if (v && isUnit(v[2])) return { ...row, raw: v[1] + (v[3] || ""), unit: v[2] };
+  const w = row.range.split(" "), k = [2, 1].find((x) => w.length > x && isUnit(w.slice(-x).join(" ")) && readRange(w.slice(0, -x).join(" ")));
+  return k ? { ...row, range: w.slice(0, -k).join(" "), unit: w.slice(-k).join(" ") } : row;
+}
+const FINE = /^(negativ|normal|assent|absent|sufficien|ottimal|optimal|desiderabil|desirable)/;
+/** "< 7 Negativo; 7 - 10 Dubbio; > 10 Positivo": the part that is normal. Otherwise the text as it is. */
+function normalPart(text) {
+  const t = text.replace(/^(?:popolazione generale|general population|valori normali|normal values)\s*:?[\s;]*/i, "");
+  if (readRange(t)) return t;
+  const parts = t.split(";").map((x) => x.trim().match(/^(.*\d)\s*(\p{L}[\p{L}\s]*)$/u)), good = parts.filter((m) => m && FINE.test(plain(m[2])));
+  return parts.length > 1 && parts.every((m) => m && readRange(m[1])) && good.length === 1 ? good[0][1] : text;
+}
+/** A name that goes on below: "ANTICORPI ANTI ANTIGENI" and "NUCLEARI", "(D3 25-" and "OH)". null if this is another name. */
+function joinName(a, b, extra) {
+  const both = /\p{L}-$|\d-$/u.test(a) ? a + b : `${a} ${b}`, open = (a.match(/\(/g) || []).length > (a.match(/\)/g) || []).length;
+  return /-$/.test(a) || open || /^[(\p{Ll}]/u.test(b) || (!matchTest(a, "", extra).test && !matchTest(b, "", extra).test && matchTest(both, "", extra).test) ? both : null;
 }
 
 // ------------------------------------------------------------------ one row
@@ -110,7 +170,7 @@ function around(words, page, size, cols) {
 
 // ------------------------------------------------------------------ the results
 function results(reading, extra) {
-  const rows = [], left = [];
+  const rows = [], left = [], days = new Set();
   const urine = reading.pages.some((q) => q.lines.some((l) => /urin/.test(plain(textOf(l)))));
   let columns = null, section = { kind: "", firm: false }, inTable = false;   // firm: a heading on this page says so
   reading.pages.forEach((page, index) => {
@@ -132,8 +192,15 @@ function results(reading, extra) {
       const groups = columns ? columns.map((cols, g) => ({ cols, cells: l.cells.filter((c) => (g === 0 || c.x >= cols[0].x - 0.02) && (g === columns.length - 1 || c.x < columns[g + 1][0].x - 0.02)) })) : [{ cells: l.cells }];
       for (const { cols, cells } of groups) {
         if (!cells.length) continue;
-        const words = cells.flatMap((c) => c.words), all = textOf(words), low = plain(all), missed = () => { if (/\d/.test(all)) left.push({ text: all, at: around(words, index + 1, page, cols) }); };
-        let parts; const doubt = [];
+        if (cols && cells.length === 1 && /^\S$/.test(cells[0].text) && nearest(cells[0], cols).c.role === "name") continue;   // a single character: not a name, and often one that nobody sees
+        const words = cells.flatMap((c) => c.words), all = textOf(words), low = plain(all), line = byWords(all, extra);
+        let parts, loose = false; const doubt = [];
+        const missed = () => {
+          if (!/\d/.test(all)) return;
+          const x = line && { name: line.name, raw: line.raw, unit: line.unit, range: line.range };
+          if (x && cols && parts?.old && !parts.result) x.raw = "";   // only an earlier result is there
+          left.push({ text: all, at: around(words, index + 1, page, cols), ...(x && { parts: x }) });
+        };
         if (cols) {
           parts = {};
           for (const c of cells) { const near = nearest(c, cols); let role = near.c.role; if (role !== "name" && near.d > FAR && !over(near.c, c)) { doubt.push(`“${c.text}” isn't below any heading.`); if (role === "result") role = "other"; } if (MARK.test(c.text) && parts.result && !parts.range) role = "result"; (parts[role] ??= []).push(c); }
@@ -141,11 +208,18 @@ function results(reading, extra) {
           const unknown = cols.find((c) => c.role === "other"), numbers = (parts.result || []).filter((c) => isNumber(c.text));
           if (unknown) doubt.push(`The table has a column the app doesn't know: “${unknown.text}”.`);
           if (numbers.length > 1) { doubt.push(`There's another number beside this one: “${numbers[1].text}”. Check which is the new result.`); parts.result = parts.result.slice(0, parts.result.indexOf(numbers[1])); }
-        } else parts = guess(cells, extra);
+          if (parts.low || parts.high) { const [a, b] = ["low", "high"].map((k) => (parts[k] || []).map((c) => c.text).join(" ")); parts.range ??= [{ text: a && b ? `${a} - ${b}` : a ? `>= ${a}` : `<= ${b}` }]; }
+        } else {
+          parts = guess(cells, extra);
+          if (!parts || parts === "unsure") {
+            const other = asColumns(line);
+            if (other) { parts = other; loose = cells.length < 3; if (line.rest) doubt.push(`“${line.rest}” wasn't understood.`); if (!line.range && /^[<>≤≥]/.test(line.raw)) doubt.push("This may be a limit and not a result."); }
+          }
+        }
         if (parts === "unsure") { missed(); inTable = true; continue; }
-        if (!parts) { if (cells.length === 1) parts = { name: cells }; else { if (inTable) missed(); continue; } }
+        if (!parts) { if (cells.length === 1) parts = { name: cells }; else { if (inTable || line) missed(); continue; } }
         const say = (role) => (parts[role] || []).map((c) => c.text).join(" ");
-        let name = say("name"); const raw = say("result"), unit = say("unit"); let range = say("range");
+        let name = say("name").replace(/\s*[.…_]{3,}$/, ""); const raw = say("result"), unit = say("unit"); let range = say("range");
         // A line with only the range for men or for women: more of the row above, or, if that has its own, the start of the next.
         if (!raw && bySex(all)) {
           const row = close(last) && last.group === cols ? last : null;
@@ -155,18 +229,18 @@ function results(reading, extra) {
         if (raw && !name && close(lone) && lone.group === cols) { name = lone.name; words.push(...lone.words); section = lone.before; }
         if (raw && /\p{L}/u.test(name)) {
           if (early) { if (close(early) && early.group === cols && (!range || bySex(range))) { range = [early.range, range].filter(Boolean).join("; "); words.push(...early.words); } else early.missed(); early = null; }
-          last = { row: { name, raw, unit, range }, words: words.filter((w) => !(parts.old || []).some((c) => c.words.includes(w))), y, section, doubt, page: index + 1, group: cols }; lone = null; inTable = true;
+          last = { row: { name, raw, unit, range }, words: words.filter((w) => !(parts.old || []).some((c) => c.words.includes(w))), y, section, doubt, loose, page: index + 1, group: cols }; lone = null; { const day = cols?.find((c) => c.day)?.day; if (day) days.add(day); } inTable = true;
           rows.push(last); continue;
         }
         const above = close(last) && last.group === cols ? last : null;
         if (!raw && !unit && !parts.old && name && !isNumber(name)) {   // only a name: more of the row above, a note, or a heading
-          if (range && above) { above.row.range += `; ${range}`; above.words.push(...words); above.y = y; continue; }
+          const joined = above && joinName(above.row.name, name, extra);
+          if (range && joined) { above.row.name = joined; above.row.range += `; ${range}`; above.words.push(...words); above.y = y; continue; }
           if (range) { missed(); continue; }
           if (NOTE.test(low)) continue;
-          const joined = above && `${above.row.name} ${name}`;
-          if (joined && (/^[(\p{Ll}]/u.test(name) || (!matchTest(above.row.name, "", extra).test && matchTest(joined, "", extra).test))) { above.row.name = joined; above.words.push(...words); above.y = y; continue; }
+          if (joined) { above.row.name = joined; above.words.push(...words); above.y = y; continue; }
           lone = { name, words, y, group: cols, before: section };
-          if (/\d/.test(name) && inTable) missed(); else if (!/\d/.test(name)) { if (words.length <= HEADING_WORDS) { const kind = sectionOf(low); section = { kind, firm: !!kind }; } else if (/urin/.test(low)) section = { ...section, firm: section.kind === "blood" }; }
+          if (/\d/.test(name) && (inTable || line)) missed(); else if (!/\d/.test(name)) { if (words.length <= HEADING_WORDS) { const kind = sectionOf(low); section = { kind, firm: !!kind }; } else if (/urin/.test(low)) section = { ...section, firm: section.kind === "blood" }; }
           continue;
         }
         if (!raw && !name && range && above) { above.row.range = above.row.range ? `${above.row.range}; ${range}` : range; above.words.push(...words); above.y = y; continue; }
@@ -175,8 +249,8 @@ function results(reading, extra) {
     });
     early?.missed();
   });
-  return { left, rows: rows.map(({ row: { range: whole, ...cells }, words, section: s, doubt, page, group }) => {
-    const row = { ...cells, range: rangeFor(whole, { sex: extra.sex }) }, test = testFor(row.name, row.unit, s.kind, extra)?.id || null, unsure = urine && !s.firm && shared(row.name, extra) ? ["This test is done in blood and in urine. Check which one this is."] : [], why = judge({ ...row, test }, words, reading.sure, extra, [...doubt, ...unsure]);
+  return { left, day: days.size === 1 ? [...days][0] : "", loose: rows.filter((x) => x.loose).length, rows: rows.map(({ row: cells, words, section: s, doubt, page, group }) => {
+    const split = takeUnit(cells), row = { ...split, range: rangeFor(normalPart(split.range), { sex: extra.sex }) }, test = testFor(row.name, row.unit, s.kind, extra)?.id || null, unsure = urine && !s.firm && shared(row.name, extra) ? ["This test is done in blood and in urine. Check which one this is."] : [], why = judge({ ...row, test }, words, reading.sure, extra, [...doubt, ...unsure]);
     return { ...row, test, clear: !why.length, why, at: around(words, page, reading.pages[page - 1], group) };
   }) };
 }
@@ -214,7 +288,9 @@ export const kindOfText = (text) => KINDS.find(([, re]) => re.test(plain(text)))
 /** extra: what the user has taught the app, from extras(records). Nothing here is saved. */
 export function suggest(reading, extra, now = new Date()) {
   const pages = reading.pages.map((page) => { const hs = page.lines.flat().map((w) => w.h).sort((a, b) => a - b), h = hs[Math.floor(hs.length / 2)] || 0.012; return page.lines.map((l) => cellsOf(l, h, page)); });
-  const lines = pages.flat(), text = pages.map((p) => p.map((cells) => cells.map((c) => c.text).join("  ")).join("\n")).join("\n\n"), { rows, left } = results(reading, extra);
-  const eyes = rows.length > 0 && rows.every((x) => x.test?.startsWith("eye-")), kind = eyes ? "eye" : rows.length || left.length ? "lab" : kindOfText(text), [date, is] = dateOf(lines, now, kind === "lab"), patient = patientOf(lines);
+  const lines = pages.flat(), text = pages.map((p) => p.map((cells) => cells.map((c) => c.text).join("  ")).join("\n")).join("\n\n"), { rows, left, day, loose } = results(reading, extra);
+  const eyes = rows.length > 0 && rows.every((x) => x.test?.startsWith("eye-")), likely = left.filter((l) => l.parts).length, words = kindOfText(text);
+  // A letter may mention a value or two without being a lab report.
+  const lab = rows.length > loose || rows.length + likely > 2 || (rows.length > 0 && words === "note"), kind = eyes ? "eye" : lab ? "lab" : words, own = () => { try { return day && [readDate(day, now), "sample"]; } catch { return null; } }, [date, is] = own() || dateOf(lines, now, kind === "lab"), patient = patientOf(lines);
   return { kind, date, dateIs: kind === "lab" ? is : "", place: (pages[0] || []).slice(0, 6).flat().find((c) => PLACE.test(plain(c.text)))?.text || "", patient, title: "", rows, left, text, texts: pages.map((p) => p.map((cells) => cells.map((c) => c.text).join("  ")).join("\n")) };
 }

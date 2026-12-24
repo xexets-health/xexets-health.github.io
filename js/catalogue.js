@@ -83,10 +83,10 @@ export const TESTS = [
   ...T("Immune system", "blood", [
     ["igg", "IgG", "Immunoglobuline IgG|Immunoglobuline G|Immunoglobulina G|Immunoglobulin G", MASS], ["iga", "IgA", "Immunoglobuline IgA|Immunoglobuline A|Immunoglobulina A|Immunoglobulin A", MASS], ["igm", "IgM", "Immunoglobuline IgM|Immunoglobuline M|Immunoglobulina M|Immunoglobulin M", MASS],
     ["ige", "IgE, total", "IgE|Total IgE|IgE totali|Immunoglobuline IgE|Immunoglobuline E|Immunoglobulin E", { "IU/mL": 1, "kU/L": 1 }], ["c3", "Complement C3", "Complemento C3|C3|Frazione C3", MASS], ["c4", "Complement C4", "Complemento C4|C4|Frazione C4", MASS],
-    ["rheumatoid-factor", "Rheumatoid factor", "Fattore reumatoide|Reuma test|RF|FR", AB], ["anti-ccp", "Anti-CCP antibodies", "Anti-CCP|Anticorpi anti CCP|Anticorpi anti citrullina|Anticorpi anti peptide citrullinato", AB], ["aso", "Antistreptolysin O", "Titolo antistreptolisinico|Antistreptolisina O|ASLO|ASO|TASLO|TAS", AB],
+    ["rheumatoid-factor", "Rheumatoid factor", "Fattore reumatoide|Reuma test|RF|FR", AB], ["anti-ccp", "Anti-CCP antibodies", "Anti-CCP|CCP|Anticorpi anti CCP|Anticorpi anti citrullina|Anticorpi anti peptide citrullinato", AB], ["aso", "Antistreptolysin O", "Titolo antistreptolisinico|Antistreptolisina O|ASLO|ASO|TASLO|TAS", AB],
     ["ttg-iga", "Anti-transglutaminase IgA", "Anti-transglutaminasi IgA|Anticorpi anti transglutaminasi IgA|tTG IgA", AB], ["ttg-igg", "Anti-transglutaminase IgG", "Anti-transglutaminasi IgG|Anticorpi anti transglutaminasi IgG|tTG IgG", AB], ["dgp-iga", "Deamidated gliadin IgA", "Anti-gliadina deamidata IgA|Anticorpi anti gliadina IgA", AB], ["dgp-igg", "Deamidated gliadin IgG", "Anti-gliadina deamidata IgG|Anticorpi anti gliadina IgG", AB],
     ["anti-dsdna", "Anti-dsDNA antibodies", "Anti-dsDNA|Anti DNA|Anticorpi anti DNA nativo|Anticorpi anti dsDNA", AB], ["cardiolipin-igg", "Anticardiolipin IgG", "Anticorpi anti cardiolipina IgG|Anti-cardiolipina IgG", AB], ["cardiolipin-igm", "Anticardiolipin IgM", "Anticorpi anti cardiolipina IgM|Anti-cardiolipina IgM", AB],
-    ...ANY([["ana", "Antinuclear antibodies", "ANA|Anticorpi anti nucleo|Anticorpi antinucleo"], ["ena", "ENA antibodies", "ENA|Anti-ENA|Anticorpi anti ENA|ENA screening"], ["p-anca", "p-ANCA", "Anti-MPO|MPO-ANCA|Anticorpi anti mieloperossidasi"], ["c-anca", "c-ANCA", "Anti-PR3|PR3-ANCA|Anticorpi anti proteinasi 3"], ["ama", "Antimitochondrial antibodies", "AMA|Anticorpi anti mitocondrio"], ["asma", "Smooth muscle antibodies", "ASMA|Anticorpi anti muscolo liscio"],
+    ...ANY([["ana", "Antinuclear antibodies", "ANA|ANA IFI|Anticorpi anti nucleo|Anticorpi antinucleo"], ["ena", "ENA antibodies", "ENA|Anti-ENA|Anticorpi anti antigeni nucleari estraibili|Anticorpi anti ENA|ENA screening"], ["p-anca", "p-ANCA", "Anti-MPO|MPO-ANCA|Anticorpi anti mieloperossidasi"], ["c-anca", "c-ANCA", "Anti-PR3|PR3-ANCA|Anticorpi anti proteinasi 3"], ["ama", "Antimitochondrial antibodies", "AMA|Anticorpi anti mitocondrio"], ["asma", "Smooth muscle antibodies", "ASMA|Anticorpi anti muscolo liscio"],
       ["apca", "Parietal cell antibodies", "APCA|Anticorpi anti cellule parietali gastriche|Anticorpi anti mucosa gastrica"], ["ema", "Endomysial antibodies", "EMA|Anti-endomisio|Anticorpi anti endomisio|Anti-endomisio IgA"], ["lupus-anticoagulant", "Lupus anticoagulant", "LAC|Anticoagulante lupico"]]),
   ]),
   ...T("Lipids", "blood", [
@@ -109,7 +109,7 @@ export const TESTS = [
     ["tibc", "Total iron-binding capacity", "TIBC|Capacità ferro legante totale|Capacità totale ferro legante|Capacità totale di legame del ferro|Transferrina TIBC", { "µg/dL": 1, "µmol/L": 0.1791 }], ["uibc", "Unsaturated iron-binding capacity", "UIBC|Capacità ferro legante latente|Capacità ferro legante insatura", { "µg/dL": 1, "µmol/L": 0.1791 }], ["transferrin-receptor", "Transferrin receptor, soluble", "Recettore solubile della transferrina|sTfR", { "mg/L": 1 }],
   ]),
   ...T("Vitamins", "blood", [
-    ["vitamin-d", "Vitamin D (25-OH)", "Vitamin D|Vitamina D|25-OH vitamin D|25-OH vitamina D|25-OH vitamina D3|Vitamina D3 25-OH|Vitamina D totale|Vitamina D 25-OH|25-hydroxyvitamin D|25-idrossivitamina D|Vitamina D (25-idrossi)|25-OH-D", { "ng/mL": 1, "nmol/L": 2.496 }],
+    ["vitamin-d", "Vitamin D (25-OH)", "Vitamin D|Vitamina D|25-OH vitamin D|25-OH vitamina D|25-OH vitamina D3|Vitamina D3 25-OH|Vitamina D totale|Vitamina D 25-OH totale|25-OH vitamina D totale|D3 25-OH + D2 25-OH|Vitamina D 25-OH|25-hydroxyvitamin D|25-idrossivitamina D|Vitamina D (25-idrossi)|25-OH-D", { "ng/mL": 1, "nmol/L": 2.496 }],
     ["b12", "Vitamin B12", "B12|Vitamina B12|Cobalamina|Cobalamin", { "pg/mL": 1, "ng/L": 1, "pmol/L": 0.7378 }],
     ["folate", "Folate", "Folic acid|Folati|Acido folico|Folato", { "ng/mL": 1, "µg/L": 1, "nmol/L": 2.266 }],
     ["homocysteine", "Homocysteine", "Omocisteina", { "µmol/L": 1 }],
@@ -223,8 +223,8 @@ function lookUp(name, extra) {
 /** { test }, { options, usual } when the name means several tests, or { test: null }. Never the nearest guess. */
 export function matchTest(name, unit = "", extra) {
   let found = lookUp(name, extra);
-  // "Emoglobina (HGB)": both parts must mean the same test.
-  const parts = !found.length && String(name).match(/^(.+?)\s*[([](.+)[)\]]\s*$/);
+  // "Emoglobina (HGB)", "TSH - Tireotropina": both parts must mean the same test.
+  const parts = !found.length && (String(name).match(/^(.+?)\s*[([](.+)[)\]]\s*$/) || String(name).match(/^(.+?)\s+[-–]\s+(.+)$/));
   if (parts) { const a = lookUp(parts[1], extra), b = lookUp(parts[2], extra); found = a.filter((t) => b.includes(t)); }
   const known = extra?.names?.[plainName(name)], kept = known && testById(known, extra);
   // What was chosen last time settles an unknown name, but not one that really has two meanings: the next report may mean the other.
@@ -233,7 +233,7 @@ export function matchTest(name, unit = "", extra) {
   return found.length > 1 ? { options: found, ...(kept && { usual: known }) } : { test: found[0] || null };
 }
 
-const UNITS = ["mg/dL", "g/dL", "g/L", "mg/L", "µg/dL", "µg/L", "ng/mL", "ng/dL", "ng/L", "pg/mL", "pg", "mmol/L", "µmol/L", "nmol/L", "pmol/L", "mmol/mol", "mEq/L", "U/L", "IU/mL", "mIU/L", "mIU/mL", "µIU/mL", "fL", "%", "L/L", "s", "mm/h", "mL/min", "mL/min/1.73m²", "mg/g", "mg/mmol", "mmHg", "kg", "bpm", "kU/L", "mOsm/kg", "mOsm/L", "µg/g", "mg/kg", "mg/24h", "g/24h", "cm", "kg/m²", "°C", "10³/µL", "10⁶/µL", "10⁹/L", "10¹²/L", "/µL"];
+const UNITS = ["mg/dL", "g/dL", "g/L", "mg/L", "µg/dL", "µg/L", "ng/mL", "ng/dL", "ng/L", "pg/mL", "pg", "mmol/L", "µmol/L", "nmol/L", "pmol/L", "mmol/mol", "mEq/L", "U/L", "IU/mL", "mIU/L", "mIU/mL", "µIU/mL", "fL", "%", "L/L", "s", "mm/h", "mL/min", "mL/min/1.73m²", "mg/g", "mg/mmol", "mmHg", "kg", "bpm", "kU/L", "mOsm/kg", "mOsm/L", "µg/g", "mg/kg", "mg/24h", "g/24h", "cm", "kg/m²", "°C", "10³/µL", "10⁶/µL", "10⁹/L", "10¹²/L", "/µL", "ratio"];
 const SUP = { "⁰": 0, "¹": 1, "²": 2, "³": 3, "⁴": 4, "⁵": 5, "⁶": 6, "⁷": 7, "⁸": 8, "⁹": 9 };
 const unitKey = (s) => s.toLowerCase().replace(/\s+/g, "").replace(/μ/g, "µ").replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (x) => `^${[...x].map((c) => SUP[c]).join("")}`).replace(/micro|^mc(?=[glui])|^u(?=(g|l|mol|iu|ui|u)\b)/g, "µ").replace(/\/(mcl|ul|mmc|mm\^?3)$/, "/µl")
   .replace(/ui(?=\/)/, "iu").replace(/^(cell[se]?|cellule)\/µl$/, "/µl").replace(/^(x|×)(?=10)/, "").replace(/^10(\*|e|\*\*)(?=\d)/, "10^").replace(/^(k|migliaia|mila)\/µl$/, "10^3/µl").replace(/^(m|milioni)\/µl$/, "10^6/µl").replace("1,73", "1.73").replace(/m\^?2$/, "m^2");

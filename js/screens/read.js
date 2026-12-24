@@ -21,6 +21,8 @@ export async function readAll(files, onProgress, alive) {
 /** An ID for a new row that no result has yet, here or in the records. */
 export function unused(id, d) { while (records().items[id] || d.results.some((x) => x.id === id)) id += "x"; return id; }
 
+/** What a line that was left over gives as a row, always to be checked. */
+export const rowOfLine = (l) => ({ name: "", raw: l.text, unit: "", range: "", note: "", ...l.parts, at: l.at, clear: false, why: ["The app wasn't sure about this line. Compare it with the document."] });
 const isBlank = (x) => ![x.name, x.raw, x.unit, x.range, x.note].some((v) => String(v ?? "").trim());
 /** Adds what was read to a form: rows to check, and only the boxes still empty. Nothing typed is changed. -> the suggestion */
 export function applyReading(d, reading) {
@@ -34,7 +36,7 @@ export function applyReading(d, reading) {
     sure: reading.sure && before?.sure !== false, picture: !!before?.picture || reading.pages.some((q) => q.picture), names: [...new Set([...(before?.names || []), ...(s.patient ? [s.patient] : [])])],
     there: (before?.there || 0) + s.rows.length - fresh.length, files: [...new Set([...(before?.files || []), ...reading.pages.map((q) => q.file)])],
     pages: [...(before?.pages || []), ...reading.pages.map((q) => `${q.file}:${q.page}`)], turns: { ...before?.turns, ...Object.fromEntries(reading.pages.filter((q) => q.turn).map((q) => [`${q.file}:${q.page}`, q.turn])) },
-    left: [...(before?.left || []), ...s.left.map((x, n) => { const at = place(x.at); return { id: `left-${at.file.slice(0, 8)}-${n}`, text: x.text, at }; })],
+    left: [...(before?.left || []), ...s.left.map((x, n) => { const at = place(x.at); return { id: `left-${at.file.slice(0, 8)}-${n}`, text: x.text, at, ...(x.parts && { parts: x.parts }) }; })],
   };
   return s;
 }

@@ -11,7 +11,7 @@ import { openEntry } from "./rows.js";
 import { size } from "./entry.js";
 import { eyesField, fitsEyes } from "./eyes.js";
 import { healthPage, PLURAL } from "./health.js";
-import { readAll, applyReading, withoutFile, unused } from "./read.js";
+import { readAll, applyReading, withoutFile, unused, rowOfLine } from "./read.js";
 import { StopError } from "../reading.js";
 import { original } from "./original.js";
 import { settle } from "../waiting.js";
@@ -214,11 +214,18 @@ function resultsField(d) {
     bulk.replaceChildren(p(todo ? `${todo} of ${d.results.filter((x) => toCheck(d, x)).length} still to compare with the original.` : "Every row is checked."), easy.length > 0 && el("button", { type: "button", class: "second", onclick: () => { for (const c of easy) { c.row.checked = true; c.mark(); } touch(); } }, `Approve ${easy.length} clear ${easy.length === 1 ? "row" : "rows"}`) || "");
   }
   const left = el("div", {});
+  function take(list) {
+    const at = d.results.length - 1;
+    for (const l of list) {
+      const x = { ...emptyRow(), ...rowOfLine(l), id: unused(`${d.id}-${l.id}`, d), origin: d.review.sure ? "pdf" : "tesseract" }, picture = left.querySelector(`[data-row="${l.id}"]`)?.firstChild;
+      d.results.splice(-1, 0, x); box.insertBefore(row(x), box.lastChild); if (picture) box.querySelector(`[data-row="${x.id}"]`).append(picture);
+    }
+    d.review.left = d.review.left.filter((l) => !list.includes(l)); numbers(); drawLeft(); progress(); touch(); box.children[at].querySelector("input").focus();
+  }
   function drawLeft() {
-    left.replaceChildren(...(d.review?.left.length ? [el("h2", {}, "Not understood"), ...d.review.left.map((l) => el("div", { class: "result" }, el("div", { class: "strip", "data-row": l.id }), p(l.text), el("div", { class: "row-ends" }, el("button", { type: "button", class: "plain", onclick: () => {
-      const x = { ...emptyRow(), id: unused(`${d.id}-${l.id}`, d), raw: l.text, at: l.at, origin: d.review.sure ? "pdf" : "tesseract" }, picture = left.querySelector(`[data-row="${l.id}"]`).firstChild;
-      d.review.left = d.review.left.filter((y) => y !== l); d.results.splice(-1, 0, x); box.insertBefore(row(x), box.lastChild); if (picture) box.querySelector(`[data-row="${x.id}"]`).append(picture); numbers(); drawLeft(); progress(); touch(); box.children[d.results.indexOf(x)].querySelector("input").focus();
-    } }, "Add as a row"), el("button", { type: "button", class: "plain", onclick: () => { d.review.left = d.review.left.filter((y) => y !== l); drawLeft(); touch(); } }, "Not a result"))))] : []));
+    const all = d.review?.left || [], likely = all.filter((l) => l.parts), button = (label, go, cls = "plain") => el("button", { type: "button", class: cls, onclick: go }, label), drop = (list) => { d.review.left = d.review.left.filter((l) => !list.includes(l)); drawLeft(); touch(); };
+    left.replaceChildren(...(all.length ? [el("h2", {}, "Not understood"), all.length > 1 && el("div", { class: "pair" }, likely.length > 1 && button(`Add all ${likely.length} that may be results`, () => take(likely), "second"), button("None of these are results", () => drop(all))),
+      ...[...likely, ...all.filter((l) => !l.parts)].map((l) => el("div", { class: "result" }, el("div", { class: "strip", "data-row": l.id }), p(l.text), el("div", { class: "row-ends" }, button("Add as a row", () => take([l])), button("Not a result", () => drop([l])))))].filter(Boolean) : []));
   }
   const numbers = () => { for (const c of box.children) c.number(); again.hidden = d.results.some((x) => !isBlank(x)); };
   const last = entries(records()).filter((e) => e.kind === d.kind && e.id !== d.id && !e.conflictOf && resultsOf(records(), e.id).length).sort((a, b) => (a.date < b.date ? 1 : -1));
