@@ -1,5 +1,5 @@
 // The screens. What they do lives in keeper.js.
-import { el, p, field, form, action, sure, show, guard, say, when, count } from "./ui.js";
+import { el, p, field, form, action, sure, show, guard, say, when, count, step } from "./ui.js";
 import { Keeper } from "./keeper.js";
 import { OneDrive, createSignIn } from "./onedrive.js";
 import { openLocal, onlyTab } from "./local.js";
@@ -119,15 +119,30 @@ function removeTouch(k) {
     form("Turn off", async () => { await keeper.removePasskey(unb64(k.id), now.value).catch(wrongCurrent); return settings; }, userName(), now.node), back("Cancel", settings)] });
 }
 
+/** Face ID / Touch ID asks by itself, once each time the app is opened or come back to. due: it hasn't asked since then. */
+const asking = { due: true, now: 0, until: 0, screen: null,
+  /** The prompt itself takes the focus from the page: that isn't leaving. */
+  away() { if (!this.now && Date.now() > this.until) this.due = true; },
+  async during(work) { this.now++; this.due = false; try { return await work(); } finally { this.now--; this.until = Date.now() + 1000; } },
+  /** Browsers only show the prompt on the page in use, and on an iPhone no event may say when that is. */
+  async start(tries = 15) {
+    const s = this.screen;
+    if (!this.due || this.now || !s?.node.isConnected || keeper.unlocked || document.hidden) return;
+    if (!document.hasFocus()) { if (tries) setTimeout(() => { if (s === this.screen) this.start(tries - 1); }, 200); return; }
+    if (document.activeElement?.matches("input") || s.typed()) { this.due = false; return; }
+    try { await step(s.work); } catch (e) { if (e.name !== "PasskeyError" && s.node.isConnected) s.node.querySelector(".error").textContent = e.message; }   // cancelled, or not allowed without a press: the button is there
+  } };
+
 async function unlock(note) {
   const touch = canTouch && await keeper.hasPasskey();
   const vaultChanged = (e) => { if (["vault-older", "vault-replaced", "vault-missing"].includes(e.code)) { boot(); return true; } };
   const pass = currentField("Password", touch ? {} : { autofocus: true });
+  const work = async () => { try { await asking.during(() => keeper.unlockPasskey()); } catch (e) { if (vaultChanged(e)) return; throw e; } return opened; }, button = touch && action(`Open with ${TOUCH}`, work, "main");
   show({ title: "Locked", locked: true, body: [
     note && p(note),
     keeper.changedBy === "reset" ? [p("Your password was reset on another device. Use the new one."), back("I didn't reset it", goBackScreen)]
       : keeper.canGoBack && [p("Use the password that goes with the key file you chose."), back("Go back to the other key file", goBackScreen)],
-    touch && action(`Open with ${TOUCH}`, async () => { try { await keeper.unlockPasskey(); } catch (e) { if (vaultChanged(e)) return; throw e; } return opened; }, "main"),
+    button,
     form("Open", async () => {
       try { await keeper.unlockPassword(pass.value); }
       catch (e) { if (vaultChanged(e)) return; if (e.code !== "auth") throw e; pass.input.select(); throw new Error("That password didn't open your records. Check it and try again."); }
@@ -135,6 +150,8 @@ async function unlock(note) {
     }, userName(), pass.node),
     back("Use recovery code", withCode)] });
   if (touch) document.querySelector("form .main").classList.replace("main", "second");
+  asking.screen = touch && !note && keeper.changedBy !== "reset" && !keeper.canGoBack ? { node: button, work, typed: () => !!pass.value } : null;
+  asking.start();
 }
 
 /** The key file changed and the records haven't opened since. This device still has the earlier one. */
@@ -165,6 +182,7 @@ function mustChoose() {
 const remember = async () => { if (signin.accountId) await local.set("account", signin.accountId); };
 
 async function opened() {
+  asking.due = false;
   if (document.hidden) keeper.session.hidden();
   else if (!document.hasFocus()) keeper.session.blurred();
   if (!keeper.unlocked) return;
@@ -408,14 +426,15 @@ async function run() {
     setInterval(() => { if (keeper.unlocked && !keeper.trouble) sync(); }, 120000);   // what the iPhone has added meanwhile
   }
   matchMedia("(min-width: 56.25rem)").addEventListener("change", () => refresh({ force: true }));
-  const away = () => { if (mac?.looking) return; cover(true); keeper.session.hidden(); if (keeper.unlocked) keeper.saveDraft().catch(() => {}); };
-  const again = async () => { await keeper.session.visible(document.hasFocus()); if (keeper.unlocked) sync(); };
+  const returned = () => { if (!keeper.unlocked) asking.start(); else if (document.hasFocus()) asking.due = false; };
+  const away = () => { if (mac?.looking) return; asking.away(); cover(true); keeper.session.hidden(); if (keeper.unlocked) keeper.saveDraft().catch(() => {}); };
+  const again = async () => { await keeper.session.visible(document.hasFocus()); if (keeper.unlocked) sync(); returned(); };
   document.addEventListener("visibilitychange", () => (document.hidden ? away() : again()));
   addEventListener("pagehide", away);
   addEventListener("pageshow", (e) => { if (e.persisted) again(); });
   // A window left for another one often stays partly in sight, and then visibilitychange never comes.
-  const inUse = () => { if (!document.hidden) keeper.session.visible(); };
-  addEventListener("blur", () => { if (!mac?.looking) keeper.session.blurred(); });
+  const inUse = async (e) => { if (document.hidden) return; await keeper.session.visible(); if (e.type === "focus" || keeper.unlocked) returned(); };
+  addEventListener("blur", () => { if (mac?.looking) return; asking.away(); keeper.session.blurred(); });
   mac?.on("away", () => keeper.session.blurred());   // the whole app was left while Quick Look was open
   mac?.on("closed", () => { if (!document.hasFocus()) keeper.session.blurred(); });   // perhaps to go on in Preview
   mac?.on("active", async () => { await keeper.session.visible(); await keeper.session.activity(); });

@@ -44,7 +44,7 @@ export async function page(t, path = "/?demo=records", before = "") {
     until: async (f) => { for (let i = 0; i < 80; i++) { if (f()) return; await w(50); } throw new Error('waited too long on ' + h() + ': ' + text()); },
     unlock: async (p = 'demo-lantern-orbit-kiosk') => { await until(() => h() === 'Locked' && document.querySelector('form')); put(0, p); send(); await until(() => h() !== 'Locked'); },
     hold: () => { let go; demo.drive.hold = new Promise((r) => { go = r; }); return () => { demo.drive.hold = null; go(); }; },
-  }); await unlock();`);
+  });${path.includes('demo=touch') ? '' : ' await unlock();'}`);
   return js;
 }
 

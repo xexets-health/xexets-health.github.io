@@ -288,7 +288,7 @@ export class Keeper {
   async unlockPasskey() {
     const here = await this.local.get("passkey");
     if (!here) throw new KeeperError("passkey-gone");
-    const id = unb64(here.id), prf = await this.passkeys.get(id);   // first: browsers only allow it right after a tap
+    const id = unb64(here.id), prf = await this.passkeys.get(id);   // first: some browsers only allow it right after a tap
     await this.#unlock(async (v) => {
       if (!v.passkeys.some((p) => p.id === here.id)) { await this.local.remove("passkey"); throw new KeeperError("passkey-gone"); }
       return unlockWithPasskey(v, id, prf);

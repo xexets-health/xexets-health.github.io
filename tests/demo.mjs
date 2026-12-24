@@ -31,6 +31,7 @@ export async function demo(events, kind) {
   const drive = new FakeDrive(Date.now), local = memoryLocal(), prf = new Uint8Array(32).fill(9);
   const passkeys = { create: async () => ({ credentialId: new Uint8Array([1, 2, 3, 4]), prf }), get: async () => prf };
   const signin = { accountId: "demo", username: "demo@example.com", accountChanged: false, init: async () => true, signIn: async () => { drive.signedOut = false; location.reload(); }, signOut: async () => location.reload() };
+  if (kind === "touch") { const k = new Keeper({ drive, local, passkeys }); await k.start(); await k.prepare(PASSWORD); await k.finishSetup(); await k.addPasskey("iPhone"); await k.lock(); }   // this device already opens with Face ID
   if (kind === "records") {
     const k = new Keeper({ drive, local: memoryLocal(), passkeys });
     await k.start(); await k.prepare(PASSWORD); await k.finishSetup();
