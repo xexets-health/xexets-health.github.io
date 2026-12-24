@@ -3,7 +3,7 @@ import WebKit
 
 @MainActor final class Files: NSObject, WKURLSchemeHandler {
     static let scheme = "healthrecords"
-    private static let types = ["html": "text/html", "js": "text/javascript", "mjs": "text/javascript", "css": "text/css", "png": "image/png", "wasm": "application/wasm", "webmanifest": "application/json", "gz": "application/octet-stream"]
+    private static let types = ["html": "text/html", "js": "text/javascript", "mjs": "text/javascript", "css": "text/css", "png": "image/png", "webmanifest": "application/json"]
     private let known: [String: URL]
     var onDocument: (Data, String, String, Int) -> Bool = { _, _, _, _ in false }
     var onScan: (Data, String) async -> Data? = { _, _ in nil }

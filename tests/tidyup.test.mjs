@@ -2,12 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { bin, page, start } from "./browser.mjs";
-import { ROWS } from "./papers.mjs";
+import { ROWS, SCAN, STUB } from "./papers.mjs";
 
-const COLS = [0.067, 0.37, 0.521, 0.672], words = (cells, y) => cells.flatMap((t, c) => t.split(" ").map((w, i) => ({ t: w, x: COLS[c] + i * 0.05, y, w: 0.045, h: 0.012, c: 95 })));
-/** What Apple's scanner would give for the paper copy: one unit misread, one row hard to read. */
-export const SCAN = { w: 1000, h: 1400, turn: 0, lines: [words(["LABORATORIO AURORA"], 0.05), words(["Data prelievo: 12/11/2026"], 0.118), words(["Esame", "Risultato", "Unità", "Riferimento"], 0.156), words(["EMOCROMO"], 0.184), ...ROWS.slice(0, 7).map(([a, b, u, r], i) => words([a, b, a === "Piastrine" ? "10^3/pL" : u, r], 0.21 + i * 0.02613).map((w) => (a === "Ematocrito" ? { ...w, c: 40 } : w)))] };
-export const STUB = `globalThis.sent = []; globalThis.webkit = { messageHandlers: { mac: { postMessage: async (m) => { sent.push(m.do); if (m.do === "scanPage") return ${JSON.stringify(JSON.stringify(SCAN))}; return { info: { version: "abc1234", touch: true } }[m.do] ?? null; } } } }; const F = fetch; globalThis.fetch = async (u, o) => { if (String(u).startsWith("/mac/")) { sent.push(u); if (u === "/mac/scan") return globalThis.noScan ? new Response("", { status: 422 }) : new Response(JSON.stringify({ id: 1, count: 1 })); return new Response(""); } return F(u, o); };`;
 /** A photo on its own, as the iPhone leaves it: no title, no type, no date. */
 export const PHOTO = `const P=await import('/tests/papers.mjs'), {saveEntry}=await import('/js/entries.js'); const ph=await P.makePhoto({long:900}); const f=await demo.keeper.attach({name:'IMG_0001.jpg',bytes:ph.data}); await demo.keeper.save((r)=>saveEntry(r,{id:'photo1',kind:'note',date:'',dateIs:'',title:'',labels:[],place:'',person:'',text:'',files:[f],results:[]}));
   go('Timeline'); go('Overview'); const all0=()=>Object.values(rec().items).filter(i=>i.type==='result'&&!i.deleted&&i.entry==='photo1'), {textStates}=await import('/js/entries.js'); const {findText:look}=await import('/js/screens/texts.js'); await look(); await until(()=>textStates(rec()).get(f.id)); await w(100); go('Overview');

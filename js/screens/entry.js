@@ -11,7 +11,7 @@ import { editEntry } from "./edit.js";
 import { eyesTable, fitsEyes } from "./eyes.js";
 import { mac } from "../mac.js";
 import { showLabel } from "./timeline.js";
-import { scanBox, isComputer, scansItself } from "./texts.js";
+import { scanBox, scansItself } from "./texts.js";
 import { tidyOne } from "./tidy.js";
 import { readFiles } from "../tidy.js";
 
@@ -47,9 +47,6 @@ function inline(f) {
   return box;
 }
 
-/** A PDF with real text whose values aren't here yet, in a kind of record that may have values. */
-const canFill = (r, e, states) => isComputer() && ["lab", "measure", "note"].includes(e.kind) && e.files.some((f) => f.kind === "pdf" && states.get(f.id) === "text" && !resultsOf(r, e.id).some((x) => x.at?.file === f.id));
-
 export function entryPage(id) {
   const r = records(), e = entryById(r, id);
   if (!e) return { title: "This record is gone", body: p("It was deleted, perhaps on another device.") };
@@ -66,7 +63,7 @@ export function entryPage(id) {
     el("div", { class: "ends pair" }, el("button", { type: "button", class: "main", onclick: () => editEntry(editable(records(), id)) }, "Edit"),
       sure("Delete", `This deletes the record${list.length ? ` and its ${count(list.length, "result")}` : ""} on all your devices.`, async () => { await app.keeper.save((x) => { deleteEntry(x, id, seen); }); return () => returnTo({ drop: true }); })),
     e.files?.length > 0 && [scanBox(scans.map((file) => ({ file, entry: id }))),
-      scansItself() ? readFiles(r, e).length > 0 && ["lab", "measure", "note"].includes(e.kind) && el("button", { type: "button", class: "second", onclick: () => tidyOne(id) }, list.length ? "Compare values with the document" : "Fill in values") : canFill(r, e, states) && el("button", { type: "button", class: "second", onclick: () => editEntry(editable(records(), id), null, { read: true }) }, "Fill in values from the PDF"),
+      scansItself() && readFiles(r, e).length > 0 && ["lab", "measure", "note"].includes(e.kind) && el("button", { type: "button", class: "second", onclick: () => tidyOne(id) }, list.length ? "Compare values with the document" : "Fill in values"),
       e.files.map((f) => el("section", { class: "doc" }, el("div", { class: "doc-name" }, el("div", {}, el("h2", {}, f.name), el("span", { class: "hint" }, `${size(f.size)}${said(f)}`)), mac && el("button", { type: "button", class: "plain", "aria-label": `Quick Look ${f.name}`, onclick: () => quickLook(f) }, "Quick Look")), inline(f)))]] };
 }
 

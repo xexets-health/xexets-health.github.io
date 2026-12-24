@@ -1,9 +1,9 @@
 // Turns a PDF or a photo into words with their places. Nothing here decides what the words mean.
-// Reading: { v: 1, reader: "pdf" | "tesseract" | "vision", sure, pages: [{ w, h, turn, lines: [[{ t, x, y, w, h, c }]] }] }
+// Reading: { v: 1, reader: "pdf" | "vision" (older ones: "tesseract"), sure, pages: [{ w, h, turn, lines: [[{ t, x, y, w, h, c }]] }] }
 // Places are fractions of the page, from its top left, after turning. sure: real text only, so every character is what the document says.
 import { openPages } from "./pages.js";
 
-const LONG = 3300, MAX_PAGES = 30, SCANNER_PAGES = 400, FEW_WORDS = 20;
+const MAX_PAGES = 30, SCANNER_PAGES = 400, FEW_WORDS = 20;
 /** passing: nothing is wrong with the document; trying again may work. */
 export class ReadError extends Error { constructor(text, passing = false) { super(text); this.name = "ReadError"; this.passing = passing; } }
 /** Nobody is waiting for the result any more. */
@@ -67,27 +67,6 @@ async function realText(lib, page) {
   return { ...(part > SOME && { picture: true }), w: Math.round(view.width), h: Math.round(view.height), turn, lines: toLines(words) };
 }
 
-/** One worker for a whole document; it holds the page being read, so it always ends with it. */
-function reader(alive) {
-  let worker = null, waiting = null;
-  const settle = (how, value) => { const w = waiting; waiting = null; w?.[how](value); };
-  const watch = setInterval(() => { if (!alive()) stop(); }, 100);
-  function stop() { clearInterval(watch); worker?.terminate(); worker = null; settle("no", new StopError()); }
-  return { stop, read: (canvas, onProgress) => new Promise((ok, no) => {
-    const { width: w, height: h } = canvas, px = canvas.getContext("2d").getImageData(0, 0, w, h).data, grey = new Uint8Array(w * h);
-    for (let i = 0, j = 0; i < grey.length; i++, j += 4) grey[i] = (px[j] * 77 + px[j + 1] * 150 + px[j + 2] * 29) >> 8;
-    if (!alive()) { grey.fill(0); return no(new StopError()); }
-    waiting = { ok, no };
-    if (!worker) {
-      worker = new Worker(new URL("./ocr-worker.js", import.meta.url));
-      worker.onerror = () => settle("no", new ReadError("The text reader couldn't start. Check the connection and try again.", true));
-    }
-    worker.onmessage = ({ data }) => { if (data.type === "progress") onProgress(data.at); else if (data.type === "words") settle("ok", data.words); else { const loading = data.loading; worker?.terminate(); worker = null; settle("no", new ReadError(loading ? "The text reader couldn't be loaded. Check the connection and try again." : "This page couldn't be read this time. Try again, or fill it in yourself.", true)); }; };
-    worker.postMessage({ type: "read", w, h, grey: grey.buffer }, [grey.buffer]);
-  }) };
-}
-const sureOf = (words) => words.reduce((n, x) => n + (x.t.length > 1 && x.c > 60 ? x.t.length : 0), 0);
-
 /** With the Mac's scanner: { open(bytes, kind) -> { count, page(n), close } }. A PDF's own words are kept, and only its pictures are scanned. */
 async function scanFile(bytes, { kind, scanner, onProgress, alive }) {
   const need = () => { if (!alive()) throw new StopError(); }, pages = []; let todo = [1], book = null, paper = null;
@@ -110,43 +89,25 @@ async function scanFile(bytes, { kind, scanner, onProgress, alive }) {
   } finally { bytes.fill(0); await book?.close(); await paper?.close(); }
 }
 
-/** scan: false reads only real text, and leaves out pages that are pictures. onProgress gets 0 to 1. alive() turns false when the reading is no longer wanted. */
-export async function readFile(bytes, { kind, scan = true, scanner = null, onProgress = () => {}, alive = () => true }) {
-  if (scanner && scan) return scanFile(bytes, { kind, scanner, onProgress, alive });
-  let book, ocr = null, best = 0;
-  const progress = (x) => { if (x > best) { best = Math.min(1, x); onProgress(best); } }, need = () => { if (!alive()) throw new StopError(); };
+/** With the Mac's scanner, pictures are read too. Without it only real text is, and pages that are pictures are left out. onProgress gets 0 to 1. alive() turns false when the reading is no longer wanted. */
+export async function readFile(bytes, { kind, scanner = null, onProgress = () => {}, alive = () => true }) {
+  if (scanner) return scanFile(bytes, { kind, scanner, onProgress, alive });
+  if (kind !== "pdf") { bytes.fill(0); throw new ReadError("Words in pictures are read by the Mac app.", true); }
+  let book; const pages = [];
   try { book = await openPages(bytes, kind); } catch (e) { throw new ReadError(e.message, !e.bad); }
   try {
-    if (book.count > MAX_PAGES) throw new ReadError(`This document has ${book.count} pages. This scanner takes up to ${MAX_PAGES}.`, true);
-    const pages = []; let sure = true, left = 0;
+    if (book.count > MAX_PAGES) throw new ReadError(`This document has ${book.count} pages. The app takes up to ${MAX_PAGES}.`, true);
     for (let n = 1; n <= book.count; n++) {
-      need();
-      const text = kind === "pdf" ? await realText(book.lib, await book.page(n)) : null;
-      if (text) { pages.push(text); progress(n / book.count); continue; }
-      if (!scan) { left++; pages.push({ w: 1, h: 1, turn: 0, lines: [], picture: true }); progress(n / book.count); continue; }
-      sure = false; ocr ??= reader(alive);
-      const look = async (turn, long, from, to) => {
-        need();
-        const canvas = await book.draw(n, { turn, long }), size = { w: canvas.width, h: canvas.height };
-        try { return { ...size, turn, words: await ocr.read(canvas, (p) => progress((n - 1 + from + (to - from) * p) / book.count)) }; } finally { canvas.width = canvas.height = 0; }
-      };
-      let page = await look(0, LONG, 0, 0.6);
-      if (sureOf(page.words) < 60) {   // hardly anything was understood: perhaps it's on its side
-        let turned = null;
-        for (const turn of [270, 90, 180]) { const p = await look(turn, LONG / 2, 0.6, 0.8); if (sureOf(p.words) > sureOf((turned || page).words) * 1.5 + 10) turned = p; }
-        if (turned) page = await look(turned.turn, LONG, 0.8, 1);
-      }
-      const lines = new Map();
-      for (const { line, ...x } of page.words) lines.set(line, [...(lines.get(line) || []), x]);
-      pages.push({ w: page.w, h: page.h, turn: page.turn, lines: [...lines.values()] }); progress(n / book.count);
+      if (!alive()) throw new StopError();
+      pages.push(await realText(book.lib, await book.page(n)) || { w: 1, h: 1, turn: 0, lines: [], picture: true }); onProgress(n / book.count);
     }
-    need(); progress(1);
-    if (left === book.count) throw new ReadError("This PDF is a picture, so its values can't be filled in. Type them in, or search for its words once it's scanned.");
-    return { v: 1, reader: sure ? "pdf" : "tesseract", sure, pages };
+    if (!alive()) throw new StopError();
+    if (pages.every((q) => q.picture && !q.lines.length)) throw new ReadError("This PDF is a picture, so its values can't be filled in. Type them in, or search for its words once it's scanned.");
+    return { v: 1, reader: "pdf", sure: true, pages };
   } catch (e) {
     if (e instanceof ReadError || e instanceof StopError) throw e;
     throw alive() ? new ReadError("This document couldn't be read this time. Try again, or fill it in yourself.", true) : new StopError();
-  } finally { ocr?.stop(); await book.close(); }
+  } finally { await book.close(); }
 }
 
 export const textOf = (reading) => reading.pages.map((q) => q.lines.map((l) => l.map((x) => x.t).join(" ")).join("\n")).filter(Boolean).join("\n\n");

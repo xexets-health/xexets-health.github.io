@@ -53,7 +53,7 @@ export const cutOff = async () => { const gone = new Promise((r) => server.close
 
 /** Starts the browser and a server for the app's files; both end with the test. */
 export async function start(t) {
-  const types = { wasm: "application/wasm", html: "text/html", js: "text/javascript", mjs: "text/javascript", css: "text/css", png: "image/png", webmanifest: "application/json" };
+  const types = { html: "text/html", js: "text/javascript", mjs: "text/javascript", css: "text/css", png: "image/png", webmanifest: "application/json" };
   server = createServer((q, r) => { const p = join(root, new URL(q.url, "http://x").pathname.replace(/\/$/, "/index.html")); if (!p.startsWith(root) || !existsSync(p)) { r.writeHead(404); return r.end(); } r.writeHead(200, { "Content-Type": types[p.split(".").pop()] || "text/plain" }); r.end(readFileSync(p)); });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   profile = mkdtempSync(join(tmpdir(), "screens-"));

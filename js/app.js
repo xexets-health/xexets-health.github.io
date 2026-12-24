@@ -19,7 +19,7 @@ import "./screens/tests.js";
 import "./screens/review.js";
 import { size } from "./screens/entry.js";
 import { startImport, canImport, importPage } from "./screens/import.js";
-import { findText, resetTexts, startScanner } from "./screens/texts.js";
+import { findText, startScanner } from "./screens/texts.js";
 import { CONFIG } from "../config.js";
 
 const root = document.documentElement, LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
@@ -403,7 +403,7 @@ async function run() {
   const cover = (on) => root.classList.toggle("covered", on);
   const events = { session: { onCover: cover }, onLocked: () => {
     guard.turn++; mac?.closeDocument();
-    forget(); reset(); resetTexts(); say("");
+    forget(); reset(); say("");
     show({ title: "Locked", locked: true, body: null });   // at once: nothing below may wait with records on the page
     if (!leaving) boot().catch(cantStart);
   } };

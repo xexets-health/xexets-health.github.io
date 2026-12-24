@@ -16,7 +16,7 @@ import { StopError } from "../reading.js";
 import { original } from "./original.js";
 import { settle } from "../waiting.js";
 import { samePerson, rememberPatients } from "../tidy.js";
-import { findText, isComputer } from "./texts.js";
+import { findText, isComputer, scansItself } from "./texts.js";
 
 const PLACE = { lab: "Lab", eye: "Optician or clinic", measure: null, note: null }, PERSON = { visit: "Doctor", eye: "Doctor", scan: "Doctor", letter: "From", vaccination: "Given by" }, SUGGESTED_TAGS = 8;
 const HINTS = { lab: "Values from a lab report", measure: "Blood pressure, weight, temperature", eye: "Glasses, vision, eye pressure", scan: "X-ray, ultrasound, MRI", visit: "What was said and decided", letter: "From a doctor or hospital", note: "Anything else", vaccination: "Vaccine and date" };
@@ -61,13 +61,13 @@ function tagsField(d) {
 
 /** What is being sent for each open form. It outlives the page, so leaving a form and coming back doesn't lose sight of a file. */
 const uploads = new WeakMap();
-function filesField(d, start) {
+function filesField(d) {
   const list = el("ul", { class: "rows" }), problems = el("div", { role: "alert" });
   if (!uploads.has(d)) {
     const lost = [...(d.pending || []).map((n) => `“${n}” wasn't added, because the app locked while it was being sent. Attach it again.`), ...(d.picking && !d.pending?.length ? ["The app locked while you were choosing files. Choose them again."] : [])];
     d.pending = []; d.picking = false; uploads.set(d, { sending: new Set(), problems: lost, draw: () => {}, reading: null });
   }
-  const state = uploads.get(d), { sending } = state, reader = el("div", {}), bar = el("progress", { max: 1, value: state.bar?.value || 0, "aria-label": "Reading" }), had = new Set(d.results.map((x) => x.at?.file)), states = textStates(records()), unread = () => (isComputer() && ["lab", "measure", "note"].includes(d.kind) ? d.files.filter((f) => f.kind === "pdf" && [undefined, "text"].includes(states.get(f.id)) && !had.has(f.id) && !d.review?.files.includes(f.id)) : []);
+  const state = uploads.get(d), { sending } = state, reader = el("div", {}), bar = el("progress", { max: 1, value: state.bar?.value || 0, "aria-label": "Reading" }), had = new Set(d.results.map((x) => x.at?.file)), states = textStates(records()), unread = () => (scansItself() && ["lab", "measure", "note"].includes(d.kind) ? d.files.filter((f) => f.kind === "pdf" && [undefined, "text"].includes(states.get(f.id)) && !had.has(f.id) && !d.review?.files.includes(f.id)) : []);
   state.bar = bar;
   const apple = app.device === "iPhone" || app.device === "iPad";   // without HEIC in the list, iPhone hands over JPEG, which every browser can show
   const input = el("input", { type: "file", multiple: true, hidden: true, accept: `application/pdf,.pdf,image/jpeg,image/png${apple ? "" : ",image/heic,.heic"}`, oncancel: () => { d.picking = false; }, onchange: () => { const all = [...input.files]; input.value = ""; d.picking = false; if (isOpen(d)) send(all); } });
@@ -110,7 +110,7 @@ function filesField(d, start) {
     }
   }
   latest = { d, send };
-  state.draw(); if (start && unread().length) queueMicrotask(read);
+  state.draw();
   return { sending, pick, busy: () => !!state.reading, node: state.node = el("fieldset", {}, el("legend", {}, "Files"), list, reader, problems, input, !isComputer() && camera, !isComputer() && el("button", { type: "button", class: "second", onclick: () => pick("camera") }, "Take a picture"), el("button", { type: "button", class: "second", onclick: () => pick("files") }, "Attach PDFs or photos"), el("p", { class: "hint" }, "Up to 100 MB each. They are encrypted before they leave this device.")) };
 }
 
@@ -267,14 +267,14 @@ async function save(d, fields, work, next) {
 }
 
 // ------------------------------------------------------------------ a record
-export function editEntry(d, message, { read = false, pick = "" } = {}) {
+export function editEntry(d, message, { pick = "" } = {}) {
   if (!app.keeper.unlocked) return;
   const exists = !!entryById(records(), d.id), again = isOpen(d) && isDirty(), kind = KINDS[d.kind] ? d.kind : "note", known = places(records()), warnings = el("div", { class: "warnings", role: "alert" });
   d.form = "entry";
   let accepted = "", since = 0, f = null;
   const button = () => f.querySelector(":scope > .main");
   begin(d, { changed: !!message || again, touched: () => { if (accepted) { accepted = ""; warnings.replaceChildren(); button().textContent = "Save"; } } });
-  const hasResults = d.values || (!d.quick && ["lab", "measure", "eye"].includes(kind)) || d.results.some((x) => !isBlank(x)), results = hasResults && (kind === "eye" && fitsEyes(d.results) ? eyesField(d, touch) : resultsField(d)), tags = tagsField(d), files = filesField(d, read), first = d.quick || ["lab", "eye", "scan", "letter", "visit"].includes(kind);   // a document usually comes first there
+  const hasResults = d.values || (!d.quick && ["lab", "measure", "eye"].includes(kind)) || d.results.some((x) => !isBlank(x)), results = hasResults && (kind === "eye" && fitsEyes(d.results) ? eyesField(d, touch) : resultsField(d)), tags = tagsField(d), files = filesField(d), first = d.quick || ["lab", "eye", "scan", "letter", "visit"].includes(kind);   // a document usually comes first there
   const date = bind(d, "date", "Date", { hint: "Day first: 3/2/2024. A month (2/2024) or a year is fine too. Without one, the day you add it is used.", placeholder: "", autocapitalize: "none" });
   date.input.addEventListener("change", () => results?.recheck?.());
   const place = PLACE[kind] === null && !d.place ? null : bind(d, "place", PLACE[kind] || "Place", { list: "places" }), person = PERSON[kind] || d.person ? bind(d, "person", PERSON[kind] || "Doctor") : null;

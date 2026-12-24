@@ -45,7 +45,7 @@ export const tidyOne = (id) => { from = id; visit(() => tidyPage(id)); };
 async function readingOf(f, alive) {
   const t = records().items[`text:${f.id}`];
   if (t?.readings?.[0]) return app.keeper.openReading(t.readings[0]);
-  if (t?.state !== "scanned") return readOne(f, () => {}, alive, false);
+  if (t?.state !== "scanned") return readOne(f, () => {}, alive);
   return readFile(await app.keeper.openFile(f), { kind: f.kind, alive, scanner: mac?.scanner });
 }
 async function find(id, alive) {

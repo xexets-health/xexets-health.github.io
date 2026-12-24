@@ -10,7 +10,7 @@ import { showKind } from "./timeline.js";
 import { waiting } from "../waiting.js";
 import { waitingPage } from "./review.js";
 import { openTidy, tidyList } from "./tidy.js";
-import { scanBox, scanLine, scansItself, isComputer } from "./texts.js";
+import { scanBox, scanLine, scansItself } from "./texts.js";
 
 const unfolded = new Set();
 const rows = (list) => el("ul", { class: "rows results" }, list.map(testRow));
@@ -28,7 +28,7 @@ function pane() {
     o.latest && card("Latest blood test", last, () => openEntry(o.latest.entry.id)),
     lost > 0 && card(`${lost} ${lost === 1 ? "result has" : "results have"} no report`, "Their report was deleted. Nothing is lost.", () => visit(lostPage)),
     wait > 0 && card(`${wait} ${wait === 1 ? "document" : "documents"} waiting`, "Added on their own. Make each one a record.", () => visit(waitingPage)),
-    scans > 0 && !scansItself() && card(`${scans} ${scans === 1 ? "record needs" : "records need"} scanning`, isComputer() ? "Make the words in pictures searchable." : "Open the app on your Mac to scan them.", () => visit(scanPage)),
+    scans > 0 && !scansItself() && card(`${scans} ${scans === 1 ? "record needs" : "records need"} scanning`, "Open the Mac app to scan them.", () => visit(scanPage)),
     tidy > 0 && card("Tidy up", `${tidy} ${tidy === 1 ? "record" : "records"} could be more complete. Nothing is urgent.`, openTidy),
     o.flagged.length > 0 && [el("h2", {}, "Outside the lab's range"), rows(o.flagged)],
     o.pinned.length > 0 && [el("h2", {}, "Pinned"), rows(o.pinned)],

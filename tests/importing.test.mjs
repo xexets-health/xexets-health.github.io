@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { bin, page, start } from "./browser.mjs";
-import { STUB } from "./tidyup.test.mjs";
+import { STUB } from "./papers.mjs";
 
 const G = "https://graph.microsoft.com/v1.0/users('x@example.com')/onenote/resources";
 const HTML = { p1: `<html><head><title>Visita 12/11/2025</title></head><body><div><p>Dolore al&nbsp;ginocchio</p><ul><li>riposo</li><li>ghiaccio</li></ul><table><tr><td>Peso</td><td>70 kg</td></tr></table><p data-tag="to-do:completed">Chiamare</p><p><a href="https://example.com/x">Link</a><br/>fine</p><img src="${G}/i1/$value" data-fullres-src="${G}/i1big/$value" data-fullres-src-type="image/png" /><script>globalThis.bad=1</script><img src="x" onerror="globalThis.bad=2" /></div></body></html>`,

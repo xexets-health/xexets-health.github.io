@@ -1,4 +1,4 @@
-// Filling in values from a PDF's own text, to be checked in the record's form. Only on a computer, and only when asked.
+// Filling in values from a PDF's own text, to be checked in the record's form. Only in the Mac app, and only when asked.
 import { StopError, readFile } from "../reading.js";
 import { suggest } from "../suggest.js";
 import { combine } from "../waiting.js";
@@ -8,14 +8,14 @@ import { sameResult } from "../tidy.js";
 import { app, records } from "./frame.js";
 
 /** Reads one attachment. -> Reading; the app stays open meanwhile. */
-export async function readOne(f, onProgress, alive, scan) {
+export async function readOne(f, onProgress, alive) {
   const bytes = await app.keeper.openFile(f);
   if (!alive()) { bytes.fill(0); throw new StopError(); }
-  return readFile(bytes, { kind: f.kind, scan, alive, onProgress: (x) => { app.keeper.session.activity(); onProgress(x); } });
+  return readFile(bytes, { kind: f.kind, alive, onProgress: (x) => { app.keeper.session.activity(); onProgress(x); } });
 }
 export async function readAll(files, onProgress, alive) {
   const list = [];
-  for (const [i, f] of files.entries()) list.push({ file: f.id, reading: await readOne(f, (x) => onProgress((i + x) / files.length), alive, false) });
+  for (const [i, f] of files.entries()) list.push({ file: f.id, reading: await readOne(f, (x) => onProgress((i + x) / files.length), alive) });
   return combine(list);
 }
 /** An ID for a new row that no result has yet, here or in the records. */
