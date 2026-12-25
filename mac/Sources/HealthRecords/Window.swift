@@ -69,6 +69,8 @@ private final class Pages: WKWebView {
             guard let id = (q["id"] as? String).flatMap({ Data(base64Encoded: $0) }) else { throw Refusal("unavailable") }
             return try await touch(id).base64EncodedString()
         case "close": turn = max(turn, q["turn"] as? Int ?? turn); closeDocument()
+        case "chooseFolder": return await chooseFolder(q["path"] as? String ?? "")
+        case "openFolder": try await openFolder(q["path"] as? String ?? "")
         case "print": printPage()
         case "scanPage": return try await scans.page(q["id"] as? Int ?? 0, q["n"] as? Int ?? 0)
         case "scanClose": scans.close(q["id"] as? Int ?? 0)
@@ -78,6 +80,20 @@ private final class Pages: WKWebView {
         return nil
     }
     private func touch(_ id: Data) async throws -> Data { try await Task.detached { try Secrets.load("touch", id: id, reason: "open your health records") }.value }
+    /// Large scans stay in their folder, and a record only keeps the path. Nothing in it is read.
+    private func chooseFolder(_ now: String) async -> String? {
+        let o = NSOpenPanel(); o.canChooseDirectories = true; o.canChooseFiles = true; o.prompt = "Choose"; o.message = "Choose the folder or file that this record is about."
+        if now.hasPrefix("/") || now.hasPrefix("~/") { o.directoryURL = URL(fileURLWithPath: (now as NSString).expandingTildeInPath) }
+        return await o.beginSheetModal(for: window) == .OK ? o.url.map { ($0.path as NSString).abbreviatingWithTildeInPath } : nil
+    }
+    /// Shows it in Finder. Only plain folders are opened: anything else is just selected, so nothing is ever started.
+    private func openFolder(_ path: String) async throws {
+        guard path.hasPrefix("/") || path.hasPrefix("~/") else { throw Refusal("refused") }
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        let plain = await Task.detached { (try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])).map { $0.isDirectory == true && $0.isPackage != true } }.value
+        guard let plain else { throw Refusal("missing") }
+        if plain { guard NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: url.path) else { throw Refusal("unavailable") } } else { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+    }
     func printPage() {
         let o = web.printOperation(with: .shared); o.view?.frame = web.bounds
         o.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)

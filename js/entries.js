@@ -5,7 +5,7 @@ import { plainName, matchTest, testById, readUnit, convert, EYE_LINES } from "./
 
 export const KINDS = { lab: "Blood test", measure: "Measurement", eye: "Eye test", scan: "Scan report", visit: "Visit", letter: "Letter", note: "Note", vaccination: "Vaccination" };
 export const HEALTH = { allergy: "Allergy", medication: "Medication", condition: "Condition" };
-const FIELDS = ["kind", "date", "dateIs", "title", "labels", "place", "person", "text", "files"], RESULT = ["entry", "order", "test", "name", "raw", "decimal", "unit", "range", "note", "origin", "at"];
+const FIELDS = ["kind", "date", "dateIs", "title", "labels", "place", "person", "text", "files", "folder"], RESULT = ["entry", "order", "test", "name", "raw", "decimal", "unit", "range", "note", "origin", "at"];
 const HEALTH_FIELDS = { allergy: ["name", "reaction", "text"], medication: ["name", "dose", "how", "since", "until", "text"], condition: ["name", "since", "until", "text"] };
 const TEXT_MAX = 200000, LABEL_MAX = 40, TITLE_MAX = 60, FAR = 5;
 
@@ -146,6 +146,7 @@ export function saveEntry(r, draft, seen = {}, { now = new Date() } = {}) {
   const was = r.items[draft.id], undated = !tidy(draft.date), date = undated ? localDay(was && !was.deleted ? was.created : now) : readDate(draft.date, now), extra = extras(r), rows = ("results" in draft ? draft.results : []).filter((x) => !blank(x)).map((x) => readRow(x, extra));
   if (new Set(rows.map((x) => x.id)).size < rows.length) throw new Error("The app took two results for the same row. Remove the last one you added and type it again.");
   const entry = { type: "entry", id: draft.id, kind: draft.kind, date, dateIs: undated ? "added" : draft.dateIs === "added" ? "" : draft.dateIs || "", labels: cleanLabels(draft.labels || [], labels(r).map((l) => l.label)), place: tidy(draft.place), person: tidy(draft.person), text: String(draft.text ?? "").trim(), files: draft.files || [] };
+  const folder = cleanFolder(draft.folder); if (folder) entry.folder = folder;
   entry.title = tidy(draft.title).replace(/\n/g, " ") || titleOf(entry);
   const kept = new Set(rows.map((x) => x.id)), gone = resultsOf(r, draft.id).filter((x) => x.id in seen && !kept.has(x.id) && x.changed === seen[x.id]);
   put(r, entry, FIELDS, seen); dropTexts(r, was?.files);
@@ -155,6 +156,17 @@ export function saveEntry(r, draft, seen = {}, { now = new Date() } = {}) {
     if (x.learn) remember(r, x.name, x.test);
     put(r, { ...x, type: "result", entry: draft.id, order }, RESULT, seen);
   });
+}
+
+/** Large scans can stay where they are, in a folder on the Mac. The record keeps only the path, and this tag. */
+export const FOLDER_TAG = "Folder on Mac";
+export const isPath = (s) => /^(\/|~\/)/.test(s ?? "");
+/** A path as it is copied from Finder, the Terminal or a link. Anything else stays as typed. */
+export function cleanFolder(s) {
+  let t = String(s ?? "").trim().replace(/\s*\n\s*/g, " ").replace(/^(["'])(.*)\1$/, "$2").trim();
+  if (/^file:\/\//i.test(t)) { t = t.replace(/^file:\/\/[^/]*/i, ""); try { t = decodeURIComponent(t); } catch { /* as it is */ } }
+  else if (isPath(t)) t = t.replace(/\\(.)/g, "$1");
+  return isPath(t) && t.length > 1 ? t.replace(/(.)\/+$/, "$1") : t;
 }
 
 /** An entry as the form needs it, with what it was based on. */

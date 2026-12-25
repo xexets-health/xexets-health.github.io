@@ -2,7 +2,7 @@
 import { el, p, field, form, action, choice, sure, say, guard, whileShown } from "../ui.js";
 import { readValue, readDate, showDate } from "../values.js";
 import { TESTS, testById, matchTest, plainName, longName, readUnit, isUnit, likelyUnit } from "../catalogue.js";
-import { KINDS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult, localDay, entryById, textStates } from "../entries.js";
+import { KINDS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult, localDay, entryById, textStates, FOLDER_TAG } from "../entries.js";
 import { putItem } from "../records.js";
 import { read, places, FLAGS } from "../views.js";
 import { app, records, sections, formPage, returnTo, back, visit, roomy } from "./frame.js";
@@ -17,6 +17,7 @@ import { original } from "./original.js";
 import { settle } from "../waiting.js";
 import { samePerson, rememberPatients } from "../tidy.js";
 import { findText, isComputer, scansItself } from "./texts.js";
+import { mac } from "../mac.js";
 import { pasteRecord, pastedNotice, comparePasted, showOriginals } from "./paste.js";
 
 const PLACE = { lab: "Lab", eye: "Optician or clinic", measure: null, note: null }, PERSON = { visit: "Doctor", eye: "Doctor", scan: "Doctor", letter: "From", vaccination: "Given by" }, SUGGESTED_TAGS = 8;
@@ -58,7 +59,18 @@ function tagsField(d) {
     more.replaceChildren(...known.filter((l) => !d.labels.includes(l)).slice(0, SUGGESTED_TAGS).map((l) => el("button", { type: "button", class: "chip", onclick: () => { set([...d.labels, l]); add.input.focus(); } }, l)));
   }
   draw();
-  return { node: el("fieldset", {}, el("legend", {}, "Tags"), chosen, add.node, more), commit };
+  return { node: el("fieldset", {}, el("legend", {}, "Tags"), chosen, add.node, more), commit, set };
+}
+/** For scans too large to attach. The tag comes and goes with the path; removed by hand, it stays away. */
+function folderField(d, tags) {
+  if (!mac && !d.folder) return null;
+  let had = !!d.folder?.trim();
+  const box = bind(d, "folder", "Folder on the Mac", { autocapitalize: "none", spellcheck: "false", hint: "For large scans that stay where they are, such as an MRI on a CD. The record keeps the path, not the files.", oninput: () => {
+    const has = !!d.folder.trim(); if (has === had) return; had = has;
+    tags.set(has ? [...d.labels, FOLDER_TAG] : d.labels.filter((l) => l !== FOLDER_TAG));
+  } });
+  const pick = async () => { try { const path = await mac.chooseFolder(d.folder || ""); if (path && isOpen(d)) { box.input.value = path; box.input.dispatchEvent(new Event("input", { bubbles: true })); } } catch { say("The folder couldn't be chosen."); } };
+  return el("div", {}, box.node, mac && el("button", { type: "button", class: "second", onclick: pick }, "Choose a folder"));
 }
 
 /** What is being sent for each open form. It outlives the page, so leaving a form and coming back doesn't lose sight of a file. */
@@ -284,7 +296,7 @@ export function editEntry(d, message, { pick = "", changed = false } = {}) {
   let accepted = "", since = 0, f = null, said = null;
   const button = () => f.querySelector(":scope > .main");
   begin(d, { changed: !!message || again, touched: () => { said?.redraw(); if (accepted) { accepted = ""; warnings.replaceChildren(); button().textContent = "Save"; } } });
-  const hasResults = d.values || (!d.quick && ["lab", "measure", "eye"].includes(kind)) || d.results.some((x) => !isBlank(x)), results = hasResults && (kind === "eye" && fitsEyes(d.results) ? eyesField(d, touch) : resultsField(d)), tags = tagsField(d), files = filesField(d), first = d.quick || ["lab", "eye", "scan", "letter", "visit"].includes(kind);   // a document usually comes first there
+  const hasResults = d.values || (!d.quick && ["lab", "measure", "eye"].includes(kind)) || d.results.some((x) => !isBlank(x)), results = hasResults && (kind === "eye" && fitsEyes(d.results) ? eyesField(d, touch) : resultsField(d)), tags = tagsField(d), folder = folderField(d, tags), files = filesField(d), first = d.quick || ["lab", "eye", "scan", "letter", "visit"].includes(kind);   // a document usually comes first there
   const date = bind(d, "date", "Date", { hint: "Day first: 3/2/2024. A month (2/2024) or a year is fine too. Without one, the day you add it is used.", placeholder: "", autocapitalize: "none" });
   date.input.addEventListener("change", () => results?.recheck?.());
   const place = PLACE[kind] === null && !d.place ? null : bind(d, "place", PLACE[kind] || "Place", { list: "places" }), person = PERSON[kind] || d.person ? bind(d, "person", PERSON[kind] || "Doctor") : null;
@@ -292,18 +304,18 @@ export function editEntry(d, message, { pick = "", changed = false } = {}) {
   const title = bind(d, "title", kind === "vaccination" ? "Vaccine" : "Title", { hint: kind === "vaccination" ? null : "Optional. Without one, the app makes one from what you type." });
   const type = (d.from || d.review || d.quick || exists) && choice("Type", Object.entries(KINDS), kind, (v) => { d.kind = v; touch(); editEntry(d); }).node, beside = d.pasted && !d.review && d.files.length > 0, wide = (d.review || beside) && roomy(), whole = (d.review || beside) && el("div", {});
   if (d.pasted) said = pastedNotice(d);
-  const fields = el("div", {}, datalist("places", known), said, d.review && reviewNotice(d), d.review && !wide && el("details", { ontoggle: (e) => { if (e.target.open) pages.show(); } }, el("summary", {}, "Show the whole document"), whole), !d.quick && type, first && files.node, kind === "note" && !d.quick ? [title.node, text.node, date.node] : [title.node, date.node,
-    kind === "lab" && choice("This is the date of", [["sample", "The sample"], ["report", "The report"]], d.dateIs || "sample", (v) => { d.dateIs = v; touch(); }).node], d.quick && type, place?.node, person?.node, results?.node || ((d.quick || exists) && el("button", { type: "button", class: "second", onclick: () => { d.values = true; touch(); editEntry(d); document.querySelector(".result input, .eyes input")?.focus(); } }, "Type in values")), (kind !== "note" || d.quick) && text.node, !first && files.node, tags.node);
+  const fields = el("div", {}, datalist("places", known), said, d.review && reviewNotice(d), d.review && !wide && el("details", { ontoggle: (e) => { if (e.target.open) pages.show(); } }, el("summary", {}, "Show the whole document"), whole), !d.quick && type, first && [files.node, folder], kind === "note" && !d.quick ? [title.node, text.node, date.node] : [title.node, date.node,
+    kind === "lab" && choice("This is the date of", [["sample", "The sample"], ["report", "The report"]], d.dateIs || "sample", (v) => { d.dateIs = v; touch(); }).node], d.quick && type, place?.node, person?.node, results?.node || ((d.quick || exists) && el("button", { type: "button", class: "second", onclick: () => { d.values = true; touch(); editEntry(d); document.querySelector(".result input, .eyes input")?.focus(); } }, "Type in values")), (kind !== "note" || d.quick) && text.node, !first && [files.node, folder], tags.node);
   f = moveOnReturn(form("Save", async () => {
     tags.commit(); results?.recheck?.();
     if (files.sending.size) throw new Error("A file is still being sent. Wait until it's done.");
     if (files.busy()) throw new Error("The document is still being read. Wait until it's done, or stop reading.");
     const unchecked = d.results.filter((x) => toCheck(d, x) && !x.checked);
     if (unchecked.length) { f.querySelector(`.strip[data-row="${unchecked[0].id}"]`)?.scrollIntoView({ block: "center" }); throw new Error(`Check every row against the original first. ${unchecked.length} to go.`); }
-    if (kind === "note" && !d.text.trim() && !d.title.trim() && !d.files.length) throw new Error("Write something first.");
+    if (kind === "note" && !d.text.trim() && !d.title.trim() && !d.files.length && !d.folder?.trim()) throw new Error("Write something first.");
     if (kind === "vaccination" && !d.title.trim()) throw new Error("Which vaccine was it?");
     const now = records(), trial = structuredClone(now), draft = { ...d, results: d.results.filter((x) => !isBlank(x)) };
-    if ((kind === "lab" || kind === "eye") && !draft.results.length && !d.files.length && !d.text.trim()) throw new Error("Add at least one result, a file or a note.");
+    if ((kind === "lab" || kind === "eye") && !draft.results.length && !d.files.length && !d.folder?.trim() && !d.text.trim()) throw new Error("Add at least one result, a file or a note.");
     saveEntry(trial, draft, d.seen);
     const e = trial.items[d.id], odd = resultsOf(trial, d.id).filter((x) => x.changed !== now.items[x.id]?.changed && !x.conflictOf).flatMap((x) => checkResult(now, { ...x, date: e.date }).filter((w) => !w.info).map((w) => `${x.name}, ${x.raw}${x.unit ? ` ${x.unit}` : ""}: ${w.text}`)), key = JSON.stringify(odd);
     if (odd.length && accepted === key && Date.now() - since < 700) return;   // too soon to have been read

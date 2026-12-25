@@ -104,10 +104,10 @@ export function timeline(r, { text = "", kind = "", labels = [], year = "", plac
     if (tags.length) { const has = e.labels.map(plain); if (!tags.every((t) => has.includes(t))) continue; }
     const list = of.get(e.id) || []; let found;
     if (want.length) {
-      const all = `${plain([titleOf(e), KINDS[e.kind], ...e.labels, e.place, e.person, e.text, ...(e.files || []).flatMap((f) => [f.name, inside.has(f.id) && lowText(inside.get(f.id)).all]), ...list.map((x) => `${x.name} ${x.raw} ${x.note}`)].join(" "))} ${list.map((x) => testNames(x.test)).join(" ")}`;
+      const all = `${plain([titleOf(e), KINDS[e.kind], ...e.labels, e.place, e.person, e.text, e.folder, ...(e.files || []).flatMap((f) => [f.name, inside.has(f.id) && lowText(inside.get(f.id)).all]), ...list.map((x) => `${x.name} ${x.raw} ${x.note}`)].join(" "))} ${list.map((x) => testNames(x.test)).join(" ")}`;
       if (!want.every((w) => all.includes(w))) continue;
       const seen = plain([titleOf(e), KINDS[e.kind], ...e.labels].join(" "));
-      if (!want.every((w) => seen.includes(w))) found = around([...(e.text ? [{ from: "", text: e.text, low: fold(e.text) }] : []), ...(e.files || []).filter((f) => inside.has(f.id)).map((f) => ({ from: f.name, text: inside.get(f.id).text, low: lowText(inside.get(f.id)).low }))], want.filter((w) => !seen.includes(w)));
+      if (!want.every((w) => seen.includes(w))) found = around([...(e.text ? [{ from: "", text: e.text, low: fold(e.text) }] : []), ...(e.folder ? [{ from: "Folder", text: e.folder, low: fold(e.folder) }] : []), ...(e.files || []).filter((f) => inside.has(f.id)).map((f) => ({ from: f.name, text: inside.get(f.id).text, low: lowText(inside.get(f.id)).low }))], want.filter((w) => !seen.includes(w)));
     }
     const y = e.date.slice(0, 4);
     if (!years.has(y)) years.set(y, []);

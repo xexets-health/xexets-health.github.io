@@ -44,6 +44,9 @@ export function connect(call, { fetch = (...a) => globalThis.fetch(...a), reload
       finally { bytes.fill(0); if (!r?.ok || at !== turn) looking = false; }
       if (!r.ok) throw new Error(`“${name}” can't be shown. It may be damaged.`);
     },
+    /** Large scans that stay in a folder: the path of what was picked, or "" if nothing was. */
+    chooseFolder: async (path = "") => (await call({ do: "chooseFolder", path })) || "",
+    async openFolder(path) { try { await call({ do: "openFolder", path }); } catch (e) { throw new Error(why(e) === "missing" ? "This folder isn't there. It may have been moved or renamed, its disk may not be connected, or this app may not be allowed to see it." : "Finder couldn't open this folder."); } },
     /** Quick Look is open, so the page isn't in front, but the app is still in use. */
     get looking() { return looking; },
     closeDocument() { looking = false; call({ do: "close", turn: ++turn }).catch(() => {}); },

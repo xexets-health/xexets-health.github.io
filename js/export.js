@@ -32,7 +32,7 @@ function table(r) {
 }
 
 const STYLE = "body{font:16px/1.5 system-ui,sans-serif;max-width:50rem;margin:2rem auto;padding:0 1rem;color:#0b2c33}table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:.3rem .5rem;border-bottom:1px solid #ccd}article{margin:2rem 0;padding-top:1rem;border-top:2px solid #0a5c50}.text{white-space:pre-wrap}.warn{background:#ffefd0;padding:1rem}@media(prefers-color-scheme:dark){body{background:#0b2c33;color:#e6f4ef}a{color:#93efc8}.warn{color:#4a3300}}";
-function readable(r, { names, failed, older, now }) {
+export function readable(r, { names, failed, older, now }) {
   const extra = extras(r), list = [...entries(r)].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)), files = (l) => (l?.length ? `<p>${l.map((f) => (names[f.id] ? `<a href="${linked(names[f.id])}">${safe(f.name)}</a>` : `${safe(f.name)} (not in this copy)`)).join("<br>")}</p>` : "");
   const results = (l) => (l.length ? `<table><tr><th>Test</th><th>Result</th><th>Unit</th><th>Range</th><th></th></tr>${l.map((x) => `<tr><td>${safe(x.name)}${testById(x.test, extra) && testById(x.test, extra).name !== x.name ? `<br><small>${safe(testById(x.test, extra).name)}</small>` : ""}</td><td>${safe(x.raw)}</td><td>${safe(x.unit)}</td><td>${safe(x.range)}</td><td>${safe([FLAGS[read(x, extra).flag], x.conflictOf && "second version", x.note].filter(Boolean).join(". "))}</td></tr>`).join("")}</table>` : "");
   const summary = Object.entries(HEALTH).map(([type, name]) => { const l = items(r, type); return l.length ? `<h3>${name}</h3><ul>${l.map((i) => `<li>${safe([i.name, i.reaction, i.dose, i.how, i.since && `since ${showDate(i.since)}`, i.until && `until ${showDate(i.until)}`, i.text].filter(Boolean).join(", "))}</li>`).join("")}</ul>` : ""; }).join("");
@@ -41,7 +41,7 @@ function readable(r, { names, failed, older, now }) {
 <h1>Health records</h1><p>Exported ${safe(showDate(localDay(now)))}. This copy isn't encrypted: anyone who has it can read it. If there are several ZIP files, unpack them all into one folder so that the links work.</p>
 ${failed.length || older ? `<div class="warn"><strong>This copy is not complete.</strong>${failed.length ? `<ul>${failed.map((f) => `<li>${safe(f.name)}: ${safe(f.why)}</li>`).join("")}</ul>` : ""}${older ? "<p>Records locked with an earlier password are not included.</p>" : ""}</div>` : ""}
 ${summary && `<h2>Health summary</h2>${summary}`}
-<h2>Records</h2>${list.map((e) => `<article><h3>${safe(titleOf(e))}</h3><p>${safe([dateText(e), KINDS[e.kind], e.place, e.person, e.conflictOf && "second version"].filter(Boolean).join(", "))}${e.labels?.length ? `<br>Tags: ${safe(e.labels.join(", "))}` : ""}</p>${results(resultsOf(r, e.id))}${e.text ? `<p class="text">${safe(e.text)}</p>` : ""}${files(e.files)}</article>`).join("\n") || "<p>None.</p>"}
+<h2>Records</h2>${list.map((e) => `<article><h3>${safe(titleOf(e))}</h3><p>${safe([dateText(e), KINDS[e.kind], e.place, e.person, e.conflictOf && "second version"].filter(Boolean).join(", "))}${e.folder ? `<br>Folder on the Mac: ${safe(e.folder)}` : ""}${e.labels?.length ? `<br>Tags: ${safe(e.labels.join(", "))}` : ""}</p>${results(resultsOf(r, e.id))}${e.text ? `<p class="text">${safe(e.text)}</p>` : ""}${files(e.files)}</article>`).join("\n") || "<p>None.</p>"}
 ${lost.length ? `<h2>Results without a report</h2>${results(lost)}` : ""}
 ${wait.length ? `<h2>Documents not checked yet</h2>${wait.map((w) => files(w.files)).join("")}` : ""}
 </body></html>`;
