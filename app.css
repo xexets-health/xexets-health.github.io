@@ -240,3 +240,5 @@ li + li { margin-top: 0; }
   .code { border-color: #000; }
   .code li::before { color: #000; }
 }
+.steps { margin: 0 0 1rem; padding-left: 1.4rem; } .steps li { margin: .25rem 0; }
+.prompt { max-height: 20rem; overflow: auto; margin: 0 0 1rem; padding: .8rem 1rem; border-radius: .6rem; background: var(--field); font: inherit; font-size: .9rem; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }

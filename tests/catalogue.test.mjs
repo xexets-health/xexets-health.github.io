@@ -57,3 +57,7 @@ test("a badly read power in a unit gets one likely reading, never applied by its
   for (const [t, want] of [["1043/pL", "10^3/µL"], ["10/%3/uL", "10^3/µL"], ["1076/uL", "10^6/µL"], ["10°6/pL", "10^6/µL"], ["10*3/pL", "10^3/µL"], ["mg/dl.", "mg/dL"], ["mUl/L", "mIU/L"], ["10^3/µL", null], ["mg/dL", null], ["abc", null], ["103", null], ["", null]]) assert.equal(likelyUnit(t), want, t);
   assert.equal(readUnit("1043/pL"), "1043/pL");
 });
+test("bone density, in both languages and either order", () => {
+  for (const [want, ...names] of [["bone-spine-t", "T-score, lumbar spine L1-L4", "T-score rachide lombare", "Lumbar spine T-score", "Colonna lombare L1-L4 T-score", "T score lumbar spine"], ["bone-spine-bmd", "Bone density, lumbar spine L1-L4", "BMD L1-L4", "Densità minerale ossea rachide lombare"], ["bone-neck-r-z", "Z-score, femoral neck, right", "Z-score collo femorale destro"], ["bone-hip-l-bmd", "Bone density, total hip, left", "BMD femore totale sinistro"], ["bone-neck-t", "T-score, femoral neck"]]) for (const n of names) assert.equal(id(n), want, n);
+  assert.equal(id("T-score"), null); assert.equal(id("T-score, L2-L4"), null, "another stretch of the spine"); assert.equal(readUnit("g/cm2"), "g/cm²"); assert.deepEqual(testById("bone-spine-t").units, { "": 1, "SD": 1 }); assert.equal(testById("bone-spine-t").group, "Bone density");
+});

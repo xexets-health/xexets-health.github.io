@@ -31,14 +31,20 @@ export const EYE_LINES = [
 ];
 export const EYES = [{ id: "r", label: "Right", words: ["right eye", "OD", "occhio destro"] }, { id: "l", label: "Left", words: ["left eye", "OS", "OSN", "occhio sinistro"] }];
 
+const HIPS = [["r", "right", ["right", "destro", "destra", "dx"]], ["l", "left", ["left", "sinistro", "sinistra", "sin", "sx"]]];
+const BONES = [["spine", "lumbar spine L1-L4", ["lumbar spine L1-L4", "rachide lombare", "lumbar spine", "AP lumbar spine", "spine L1-L4", "L1-L4", "rachide lombare L1-L4", "colonna lombare", "colonna lombare L1-L4"]],
+  ...[["neck", "femoral neck", ["femoral neck", "collo femorale", "collo del femore", "collo femore"]], ["hip", "total hip", ["total hip", "hip total", "total femur", "femore totale", "anca totale", "femore in toto"]]].flatMap(([id, label, names]) => [[id, label, names], ...HIPS.map(([s, side, words]) => [`${id}-${s}`, `${label}, ${side}`, names.flatMap((n) => words.flatMap((w) => [`${n} ${w}`, `${w} ${n}`]))])])];
+/** What a bone density scan gives for each place: the density, and how far it is from young people (T) and from people of the same age (Z). */
+const BONE = BONES.flatMap(([id, label, names]) => [["bmd", "Bone density", ["Bone density", "BMD", "Bone mineral density", "Densità ossea", "Densità minerale ossea"], { "g/cm²": 1 }], ["t", "T-score", ["T-score"], { "": 1, "SD": 1 }], ["z", "Z-score", ["Z-score"], { "": 1, "SD": 1 }]].map(([m, title, said, units]) => [`bone-${id}-${m}`, `${title}, ${label}`, said.flatMap((s) => names.flatMap((n) => [`${s} ${n}`, `${n} ${s}`])).join("|"), units]));
+
 export const TESTS = [
   ...T("Blood count", "blood", [
     ["haemoglobin", "Haemoglobin", "Hemoglobin|Emoglobina|Hb|HGB", GDL],
     ["red-cells", "Red blood cells", "Red cells|RBC|Erythrocytes|Eritrociti|Globuli rossi|Emazie", { "10⁶/µL": 1, "10¹²/L": 1, "/µL": 1000000 }],
     ["haematocrit", "Haematocrit", "Hematocrit|Ematocrito|HCT|Ht|PCV", { "%": 1, "L/L": 0.01 }],
-    ["mcv", "MCV", "Mean cell volume|Volume corpuscolare medio|Volume globulare medio|VCM", { "fL": 1 }],
-    ["mch", "MCH", "Mean cell haemoglobin|Emoglobina corpuscolare media|Contenuto medio di emoglobina|Contenuto emoglobinico medio", { "pg": 1 }],
-    ["mchc", "MCHC", "Concentrazione emoglobinica corpuscolare media|Concentrazione media di emoglobina|Concentrazione emoglobinica media", { "g/dL": 1, "g/L": 10, "%": 1 }],
+    ["mcv", "MCV", "Mean cell volume|Mean corpuscular volume|Volume corpuscolare medio|Volume globulare medio|VCM", { "fL": 1 }],
+    ["mch", "MCH", "Mean cell haemoglobin|Mean corpuscular haemoglobin|Mean corpuscular hemoglobin|Emoglobina corpuscolare media|Contenuto medio di emoglobina|Contenuto emoglobinico medio", { "pg": 1 }],
+    ["mchc", "MCHC", "Mean corpuscular haemoglobin concentration|Mean corpuscular hemoglobin concentration|Mean cell haemoglobin concentration|Concentrazione emoglobinica corpuscolare media|Concentrazione media di emoglobina|Concentrazione emoglobinica media", { "g/dL": 1, "g/L": 10, "%": 1 }],
     ["rdw", "RDW", "RDW-CV|Red cell distribution width|Ampiezza distribuzione eritrocitaria", PCT],
     ["platelets", "Platelets", "PLT|Piastrine|Conta piastrinica|Trombociti|Platelet count", CELLS],
     ["mpv", "MPV", "Mean platelet volume|Volume piastrinico medio", { "fL": 1 }],
@@ -48,7 +54,7 @@ export const TESTS = [
     ["blood-group", "Blood group", "Gruppo sanguigno|Gruppo AB0|Gruppo ABO"], ["rh-factor", "Rh factor", "Fattore Rh|Rh"],
   ]),
   ...T("White cells", "blood", [
-    ["white-cells", "White blood cells", "White cells|WBC|Leucocytes|Leukocytes|Leucociti|Globuli bianchi|Conta leucocitaria", CELLS],
+    ["white-cells", "White blood cells", "White cells|White cell count|White blood cell count|WBC|Leucocytes|Leukocytes|Leucociti|Globuli bianchi|Conta leucocitaria", CELLS],
     ...white("neutrophils", "Neutrophils", "Neutrofili|Granulociti neutrofili|NEUT"), ...white("lymphocytes", "Lymphocytes", "Linfociti|LYMPH"), ...white("monocytes", "Monocytes", "Monociti|MONO"),
     ...white("eosinophils", "Eosinophils", "Eosinofili|Granulociti eosinofili|EOS"), ...white("basophils", "Basophils", "Basofili|Granulociti basofili|BASO"),
     ...white("immature-granulocytes", "Immature granulocytes", "Granulociti immaturi|IG"),
@@ -84,7 +90,7 @@ export const TESTS = [
     ["igg", "IgG", "Immunoglobuline IgG|Immunoglobuline G|Immunoglobulina G|Immunoglobulin G", MASS], ["iga", "IgA", "Immunoglobuline IgA|Immunoglobuline A|Immunoglobulina A|Immunoglobulin A", MASS], ["igm", "IgM", "Immunoglobuline IgM|Immunoglobuline M|Immunoglobulina M|Immunoglobulin M", MASS],
     ["ige", "IgE, total", "IgE|Total IgE|IgE totali|Immunoglobuline IgE|Immunoglobuline E|Immunoglobulin E", { "IU/mL": 1, "kU/L": 1 }], ["c3", "Complement C3", "Complemento C3|C3|Frazione C3", MASS], ["c4", "Complement C4", "Complemento C4|C4|Frazione C4", MASS],
     ["rheumatoid-factor", "Rheumatoid factor", "Fattore reumatoide|Reuma test|RF|FR", AB], ["anti-ccp", "Anti-CCP antibodies", "Anti-CCP|CCP|Anticorpi anti CCP|Anticorpi anti citrullina|Anticorpi anti peptide citrullinato", AB], ["aso", "Antistreptolysin O", "Titolo antistreptolisinico|Antistreptolisina O|ASLO|ASO|TASLO|TAS", AB],
-    ["ttg-iga", "Anti-transglutaminase IgA", "Anti-transglutaminasi IgA|Anticorpi anti transglutaminasi IgA|tTG IgA", AB], ["ttg-igg", "Anti-transglutaminase IgG", "Anti-transglutaminasi IgG|Anticorpi anti transglutaminasi IgG|tTG IgG", AB], ["dgp-iga", "Deamidated gliadin IgA", "Anti-gliadina deamidata IgA|Anticorpi anti gliadina IgA", AB], ["dgp-igg", "Deamidated gliadin IgG", "Anti-gliadina deamidata IgG|Anticorpi anti gliadina IgG", AB],
+    ["ttg-iga", "Anti-transglutaminase IgA", "Anti-transglutaminasi IgA|Anticorpi anti transglutaminasi IgA|tTG IgA|Anti-transglutaminase IgA antibodies|Anti-transglutaminase antibodies IgA|Tissue transglutaminase IgA|Anti-tissue transglutaminase IgA|Transglutaminase IgA antibodies|Tissue transglutaminase antibodies IgA", AB], ["ttg-igg", "Anti-transglutaminase IgG", "Anti-transglutaminasi IgG|Anticorpi anti transglutaminasi IgG|tTG IgG|Anti-transglutaminase IgG antibodies|Tissue transglutaminase IgG|Anti-tissue transglutaminase IgG", AB], ["dgp-iga", "Deamidated gliadin IgA", "Anti-gliadina deamidata IgA|Anticorpi anti gliadina IgA", AB], ["dgp-igg", "Deamidated gliadin IgG", "Anti-gliadina deamidata IgG|Anticorpi anti gliadina IgG", AB],
     ["anti-dsdna", "Anti-dsDNA antibodies", "Anti-dsDNA|Anti DNA|Anticorpi anti DNA nativo|Anticorpi anti dsDNA", AB], ["cardiolipin-igg", "Anticardiolipin IgG", "Anticorpi anti cardiolipina IgG|Anti-cardiolipina IgG", AB], ["cardiolipin-igm", "Anticardiolipin IgM", "Anticorpi anti cardiolipina IgM|Anti-cardiolipina IgM", AB],
     ...ANY([["ana", "Antinuclear antibodies", "ANA|ANA IFI|Anticorpi anti nucleo|Anticorpi antinucleo"], ["ena", "ENA antibodies", "ENA|Anti-ENA|Anticorpi anti antigeni nucleari estraibili|Anticorpi anti ENA|ENA screening"], ["p-anca", "p-ANCA", "Anti-MPO|MPO-ANCA|Anticorpi anti mieloperossidasi"], ["c-anca", "c-ANCA", "Anti-PR3|PR3-ANCA|Anticorpi anti proteinasi 3"], ["ama", "Antimitochondrial antibodies", "AMA|Anticorpi anti mitocondrio"], ["asma", "Smooth muscle antibodies", "ASMA|Anticorpi anti muscolo liscio"],
       ["apca", "Parietal cell antibodies", "APCA|Anticorpi anti cellule parietali gastriche|Anticorpi anti mucosa gastrica"], ["ema", "Endomysial antibodies", "EMA|Anti-endomisio|Anticorpi anti endomisio|Anti-endomisio IgA"], ["lupus-anticoagulant", "Lupus anticoagulant", "LAC|Anticoagulante lupico"]]),
@@ -98,7 +104,7 @@ export const TESTS = [
   ]),
   ...T("Sugar", "blood", [
     ["glucose", "Glucose", "Glicemia|Glucosio|Blood glucose|Fasting glucose|Glicemia a digiuno|Glucosio ematico", { "mg/dL": 1, "mmol/L": 0.05551 }],
-    ["hba1c", "HbA1c", "Glycated haemoglobin|Glycated hemoglobin|Emoglobina glicata|Emoglobina glicosilata|A1c", { "mmol/mol": 1, "%": [1 / 10.93, 23.5 / 10.93] }],
+    ["hba1c", "HbA1c", "Glycated haemoglobin|Glycated hemoglobin|Emoglobina glicata|Emoglobina glicosilata|A1c|HbA1c (IFCC)|HbA1c IFCC|Haemoglobin A1c|Hemoglobin A1c", { "mmol/mol": 1, "%": [1 / 10.93, 23.5 / 10.93] }],
     ["insulin", "Insulin", "Insulina|Insulinemia", { "µIU/mL": 1, "mIU/L": 1 }],
     ["glucose-2h", "Glucose, after 2 hours", "Glicemia dopo 120 minuti|Glicemia 120 minuti|Glicemia 120 min|Glucosio 120 minuti|2-hour glucose", { "mg/dL": 1, "mmol/L": 0.05551 }], ["average-glucose", "Estimated average glucose", "Glicemia media stimata|eAG", { "mg/dL": 1, "mmol/L": 0.05551 }],
     ["homa", "HOMA index", "Indice HOMA|HOMA-IR|HOMA|HOMA index IR", RATIO], ["c-peptide", "C-peptide", "Peptide C|C peptide", { "ng/mL": 1, "µg/L": 1, "nmol/L": null }], ["fructosamine", "Fructosamine", "Fruttosamina", { "µmol/L": 1 }],
@@ -109,20 +115,20 @@ export const TESTS = [
     ["tibc", "Total iron-binding capacity", "TIBC|Capacità ferro legante totale|Capacità totale ferro legante|Capacità totale di legame del ferro|Transferrina TIBC", { "µg/dL": 1, "µmol/L": 0.1791 }], ["uibc", "Unsaturated iron-binding capacity", "UIBC|Capacità ferro legante latente|Capacità ferro legante insatura", { "µg/dL": 1, "µmol/L": 0.1791 }], ["transferrin-receptor", "Transferrin receptor, soluble", "Recettore solubile della transferrina|sTfR", { "mg/L": 1 }],
   ]),
   ...T("Vitamins", "blood", [
-    ["vitamin-d", "Vitamin D (25-OH)", "Vitamin D|Vitamina D|25-OH vitamin D|25-OH vitamina D|25-OH vitamina D3|Vitamina D3 25-OH|Vitamina D totale|Vitamina D 25-OH totale|25-OH vitamina D totale|D3 25-OH + D2 25-OH|Vitamina D 25-OH|25-hydroxyvitamin D|25-idrossivitamina D|Vitamina D (25-idrossi)|25-OH-D", { "ng/mL": 1, "nmol/L": 2.496 }],
+    ["vitamin-d", "Vitamin D (25-OH)", "Vitamin D|Vitamina D|25-OH vitamin D|25-OH vitamina D|25-OH vitamina D3|Vitamina D3 25-OH|Vitamina D totale|Vitamina D 25-OH totale|25-OH vitamina D totale|D3 25-OH + D2 25-OH|Vitamina D 25-OH|25-hydroxyvitamin D|25-OH vitamin D total|Vitamin D 25-OH|Vitamin D 25-OH total|Vitamin D 25-OH total (D2 + D3)|Total vitamin D|Vitamin D total|Vitamin D, 25-hydroxy|25-idrossivitamina D|Vitamina D (25-idrossi)|25-OH-D", { "ng/mL": 1, "nmol/L": 2.496 }],
     ["b12", "Vitamin B12", "B12|Vitamina B12|Cobalamina|Cobalamin", { "pg/mL": 1, "ng/L": 1, "pmol/L": 0.7378 }],
     ["folate", "Folate", "Folic acid|Folati|Acido folico|Folato", { "ng/mL": 1, "µg/L": 1, "nmol/L": 2.266 }],
     ["homocysteine", "Homocysteine", "Omocisteina", { "µmol/L": 1 }],
     ["active-b12", "Active vitamin B12", "Holotranscobalamin|Olotranscobalamina|Vitamina B12 attiva", { "pmol/L": 1 }], ["calcitriol", "Calcitriol", "Calcitriolo|1,25-diidrossivitamina D|1,25-dihydroxyvitamin D", { "pg/mL": 1, "ng/L": 1, "pmol/L": null }],
     ["vitamin-a", "Vitamin A", "Vitamina A|Retinol|Retinolo", { "µg/dL": 1, "µg/L": 10, "mg/L": 0.01, "µmol/L": null }], ["vitamin-b1", "Vitamin B1", "Vitamina B1|Tiamina|Thiamine", { "µg/L": 1, "ng/mL": 1, "nmol/L": null }], ["vitamin-b6", "Vitamin B6", "Vitamina B6|Piridossina|Pyridoxine|Piridossalfosfato", { "µg/L": 1, "ng/mL": 1, "nmol/L": null }],
     ["vitamin-c", "Vitamin C", "Vitamina C|Acido ascorbico|Ascorbic acid", { "mg/L": 1, "mg/dL": 0.1, "µmol/L": null }], ["vitamin-e", "Vitamin E", "Vitamina E|Tocoferolo|Tocopherol|Alfa-tocoferolo", { "mg/L": 1, "mg/dL": 0.1, "µmol/L": null }], ["vitamin-k", "Vitamin K", "Vitamina K|Vitamina K1", { ...NG, "nmol/L": null }],
-    ["zinc", "Zinc", "Zinco|Zinchemia|Zinco sierico", { "µg/dL": 1, "µg/L": 10, "µmol/L": null }], ["copper", "Copper", "Rame|Cupremia|Rame sierico", { "µg/dL": 1, "µg/L": 10, "µmol/L": null }], ["selenium", "Selenium", "Selenio|Selenio sierico", { "µg/L": 1, "ng/mL": 1, "µg/dL": 0.1, "µmol/L": null }],
+    ["zinc", "Zinc", "Zinco|Serum zinc|Zinchemia|Zinco sierico", { "µg/dL": 1, "µg/L": 10, "µmol/L": null }], ["copper", "Copper", "Rame|Cupremia|Rame sierico", { "µg/dL": 1, "µg/L": 10, "µmol/L": null }], ["selenium", "Selenium", "Selenio|Selenio sierico", { "µg/L": 1, "ng/mL": 1, "µg/dL": 0.1, "µmol/L": null }],
   ]),
   ...T("Thyroid", "blood", [
     ["tsh", "TSH", "Thyrotropin|Tireotropina|Thyroid stimulating hormone|Ormone tireotropo|TSH reflex", IU],
     ["ft4", "Free T4", "FT4|T4 libero|Tiroxina libera|Free thyroxine|T4 free", { "pg/mL": 1, "ng/L": 1, "ng/dL": 0.1, "pmol/L": 1.287 }],
     ["ft3", "Free T3", "FT3|T3 libero|Triiodotironina libera|Free triiodothyronine|T3 free", { "pg/mL": 1, "ng/L": 1, "pmol/L": 1.536 }],
-    ["anti-tpo", "Anti-TPO antibodies", "Anti-TPO|TPO antibodies|Anticorpi anti-TPO|Anticorpi anti tireoperossidasi|AbTPO", { "IU/mL": 1 }],
+    ["anti-tpo", "Anti-TPO antibodies", "Anti-TPO|TPO antibodies|Thyroid peroxidase antibodies|Anti-thyroid peroxidase antibodies|Thyroid peroxidase antibody|Anticorpi anti-TPO|Anticorpi anti tireoperossidasi|AbTPO", { "IU/mL": 1 }],
     ["anti-tg", "Anti-thyroglobulin antibodies", "Anti-TG|Anticorpi anti tireoglobulina|AbTG", { "IU/mL": 1 }],
     ["t4", "T4, total", "Total T4|T4|T4 totale|Tiroxina|Tiroxina totale|Thyroxine", { "µg/dL": 1, "nmol/L": null }], ["t3", "T3, total", "Total T3|T3|T3 totale|Triiodotironina|Triiodotironina totale|Triiodothyronine", { "ng/mL": 1, "ng/dL": 100, "nmol/L": null }],
     ["trab", "TSH receptor antibodies", "TRAb|Anticorpi anti recettore TSH|Anticorpi anti recettore del TSH", { "U/L": 1 }], ["thyroglobulin", "Thyroglobulin", "Tireoglobulina|HTG|TG", NG], ["calcitonin", "Calcitonin", "Calcitonina", PG],
@@ -192,6 +198,7 @@ export const TESTS = [
     ["pulse", "Pulse", "Heart rate|Frequenza cardiaca|Battito cardiaco", { "bpm": 1 }], ["weight", "Weight", "Body weight|Peso|Peso corporeo", { "kg": 1 }],
     ["height", "Height", "Altezza|Statura", { "cm": 1 }], ["bmi", "BMI", "Body mass index|Indice di massa corporea|IMC", { "kg/m²": 1 }], ["waist", "Waist", "Circonferenza vita|Girovita|Waist circumference", { "cm": 1 }], ["temperature", "Temperature", "Temperatura|Temperatura corporea|Body temperature", { "°C": 1 }], ["spo2", "Oxygen saturation", "Saturazione ossigeno|Saturazione|SpO2|SatO2|Saturazione di ossigeno", PCT],
   ]),
+  ...T("Bone density", "bone", BONE),
   ...T("Eyesight", "eyes", [...EYE_LINES.flatMap((l) => EYES.map((e) => [`${l.id}-${e.id}`, `${l.label}, ${e.words[0]}`, [l.label, ...l.names.split("|")].flatMap((n) => e.words.flatMap((w) => [`${n} ${w}`, `${w} ${n}`])).join("|"), l.units])),
     ["eye-pd", "Pupillary distance", "Interpupillary distance|Distanza interpupillare|Distanza pupillare", { "mm": 1 }]]),
 ];
@@ -233,7 +240,7 @@ export function matchTest(name, unit = "", extra) {
   return found.length > 1 ? { options: found, ...(kept && { usual: known }) } : { test: found[0] || null };
 }
 
-const UNITS = ["mg/dL", "g/dL", "g/L", "mg/L", "µg/dL", "µg/L", "ng/mL", "ng/dL", "ng/L", "pg/mL", "pg", "mmol/L", "µmol/L", "nmol/L", "pmol/L", "mmol/mol", "mEq/L", "U/L", "IU/mL", "mIU/L", "mIU/mL", "µIU/mL", "fL", "%", "L/L", "s", "mm/h", "mL/min", "mL/min/1.73m²", "mg/g", "mg/mmol", "mmHg", "kg", "bpm", "kU/L", "mOsm/kg", "mOsm/L", "µg/g", "mg/kg", "mg/24h", "g/24h", "cm", "kg/m²", "°C", "10³/µL", "10⁶/µL", "10⁹/L", "10¹²/L", "/µL", "ratio"];
+const UNITS = ["mg/dL", "g/dL", "g/L", "mg/L", "µg/dL", "µg/L", "ng/mL", "ng/dL", "ng/L", "pg/mL", "pg", "mmol/L", "µmol/L", "nmol/L", "pmol/L", "mmol/mol", "mEq/L", "U/L", "IU/mL", "mIU/L", "mIU/mL", "µIU/mL", "fL", "%", "L/L", "s", "mm/h", "mL/min", "mL/min/1.73m²", "mg/g", "mg/mmol", "mmHg", "kg", "bpm", "kU/L", "mOsm/kg", "mOsm/L", "µg/g", "mg/kg", "mg/24h", "g/24h", "cm", "kg/m²", "g/cm²", "°C", "10³/µL", "10⁶/µL", "10⁹/L", "10¹²/L", "/µL", "ratio"];
 const SUP = { "⁰": 0, "¹": 1, "²": 2, "³": 3, "⁴": 4, "⁵": 5, "⁶": 6, "⁷": 7, "⁸": 8, "⁹": 9 };
 const unitKey = (s) => s.toLowerCase().replace(/\s+/g, "").replace(/μ/g, "µ").replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (x) => `^${[...x].map((c) => SUP[c]).join("")}`).replace(/micro|^mc(?=[glui])|^u(?=(g|l|mol|iu|ui|u)\b)/g, "µ").replace(/\/(mcl|ul|mmc|mm\^?3)$/, "/µl")
   .replace(/ui(?=\/)/, "iu").replace(/^(cell[se]?|cellule)\/µl$/, "/µl").replace(/^(x|×)(?=10)/, "").replace(/^10(\*|e|\*\*)(?=\d)/, "10^").replace(/^(k|migliaia|mila)\/µl$/, "10^3/µl").replace(/^(m|milioni)\/µl$/, "10^6/µl").replace("1,73", "1.73").replace(/m\^?2$/, "m^2");
