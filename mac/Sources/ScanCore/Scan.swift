@@ -29,12 +29,12 @@ public final class Paper: @unchecked Sendable {
         }
     }
 
-    private func image(_ n: Int) throws -> CGImage {
+    private func image(_ n: Int, long: Double = Paper.long) throws -> CGImage {
         if let picture { return picture }
         guard let page = pdf?.page(at: n - 1) else { throw ScanError.unreadable }
         let box = page.bounds(for: .cropBox), side = page.rotation % 180 != 0, size = side ? CGSize(width: box.height, height: box.width) : box.size
         guard size.width > 0, size.height > 0 else { throw ScanError.unreadable }
-        let k = Self.long / max(size.width, size.height), w = max(1, Int(size.width * k)), h = max(1, Int(size.height * k))
+        let k = long / max(size.width, size.height), w = max(1, Int(size.width * k)), h = max(1, Int(size.height * k))
         guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw ScanError.unreadable }
         c.setFillColor(CGColor(gray: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h)); c.scaleBy(x: k, y: k)
         page.draw(with: .cropBox, to: c)
@@ -83,12 +83,12 @@ public final class Paper: @unchecked Sendable {
 
     // ------------------------------------------------------------ reading
     private struct Piece { var t: String, box: CGRect, c: Int }   // in fractions of the levelled sheet
-    private static func look(_ s: Sheet) async throws -> (words: [Piece], ways: [Double]) {
+    private static func look(_ image: CGImage) async throws -> (words: [Piece], ways: [Double]) {
         var q = RecognizeTextRequest(); q.recognitionLevel = .accurate; q.recognitionLanguages = languages
         q.usesLanguageCorrection = false   // it would turn values and codes into words
         var ways = [0.0, 0, 0, 0]
-        let size = CGSize(width: s.image.width, height: s.image.height)
-        let words = try await q.perform(on: s.image).flatMap { o -> [Piece] in
+        let size = CGSize(width: image.width, height: image.height)
+        let words = try await q.perform(on: image).flatMap { o -> [Piece] in
             guard let best = o.topCandidates(1).first else { return [] }
             let dx = (o.topRight.x - o.topLeft.x) * size.width, dy = (o.topLeft.y - o.topRight.y) * size.height
             ways[(Int((atan2(dy, dx) / (.pi / 2)).rounded()) + 4) % 4] += Double(best.string.count)
@@ -118,6 +118,22 @@ public final class Paper: @unchecked Sendable {
         if let m = t.wholeMatch(of: #/([a-zA-Zµ]{1,5}/[dmµ]?)[lL][.,]?/#) { return m.1 + "L" }   // mg/dl is mg/dL
         return t
     }
+    /// One reading from closer by, for small print: the recogniser shrinks a large page, so it gets a quarter at a time. The quarters
+    /// overlap, and a word cut by an edge is left to the next one.
+    private static func close(_ s: CGImage) async throws -> [Piece] {
+        let w = Double(s.width), h = Double(s.height), part = 0.56, cut = 0.004; var out: [Piece] = []
+        for y in [0, 1 - part] { for x in [0, 1 - part] {
+            try Task.checkCancellation()
+            guard let i = s.cropping(to: CGRect(x: x * w, y: y * h, width: part * w, height: part * h)) else { continue }
+            out += try await look(i).words.compactMap { p in
+                let b = p.box; if (x > 0 && b.minX < cut) || (x == 0 && b.maxX > 1 - cut) || (y > 0 && b.minY < cut) || (y == 0 && b.maxY > 1 - cut) { return nil }
+                return Piece(t: p.t, box: CGRect(x: x + b.minX * part, y: y + b.minY * part, width: b.width * part, height: b.height * part), c: p.c)
+            }
+        } }
+        return out
+    }
+    /// How much of the text at least two readings agree on.
+    private static func agreed(_ x: [Piece]) -> Double { let all = x.reduce(0) { $0 + $1.t.count }; return all == 0 ? 1 : Double(x.filter { $0.c > 30 }.reduce(0) { $0 + $1.t.count }) / Double(all) }
     /// Letters no Italian or English paper has: the recogniser gives them when it isn't sure.
     private static func odd(_ s: String) -> Bool { s.unicodeScalars.contains { $0.value > 0xff && !"–—−’‘“”•…€≤≥™→↑↓▲▼".unicodeScalars.contains($0) } }
 
@@ -164,9 +180,9 @@ public final class Paper: @unchecked Sendable {
     /// Pages count from 1.
     public func read(_ n: Int) async throws -> Page {
         let whole = try image(n), sizes = [2000.0, 2800, 3300]
-        var i = whole, back: ((CGPoint) -> CGPoint)?, turn = 0, first = try await Self.look(Self.sheet(i, long: sizes[0], turn: 0))
+        var i = whole, back: ((CGPoint) -> CGPoint)?, turn = 0, first = try await Self.look(Self.sheet(i, long: sizes[0], turn: 0).image)
         if picture != nil, let f = try? await Self.flat(whole) {
-            let other = try await Self.look(Self.sheet(f.image, long: sizes[0], turn: 0)), length = { (x: [Piece]) in x.reduce(0) { $0 + $1.t.count } }
+            let other = try await Self.look(Self.sheet(f.image, long: sizes[0], turn: 0).image), length = { (x: [Piece]) in x.reduce(0) { $0 + $1.t.count } }
             if length(other.words) > 0, Double(length(other.words)) >= 0.9 * Double(length(first.words)) { (i, back, first) = (f.image, f.back, other) }   // else it took a part for the whole
         }
         // Which way does most of the text run? If not to the right, the page is turned.
@@ -175,20 +191,29 @@ public final class Paper: @unchecked Sendable {
         else if much(first.words) < 20 {   // hardly anything: perhaps it's on its side
             for t in [90, 270, 180] {
                 try Task.checkCancellation()
-                let other = try await Self.look(Self.sheet(i, long: sizes[0], turn: t))
+                let other = try await Self.look(Self.sheet(i, long: sizes[0], turn: t).image)
                 if much(other.words) > 2 * much(first.words) + 10, other.ways[0] == other.ways.max() { first = other; turn = t }
             }
         }
         let tilt = try Self.tilt(i, turn: turn)
         var all: [[Piece]] = [], last: Sheet!
-        for long in sizes { try Task.checkCancellation(); last = try Self.sheet(i, long: long, turn: turn, tilt: tilt); all.append(try await Self.look(last).words) }
+        for long in sizes { try Task.checkCancellation(); last = try Self.sheet(i, long: long, turn: turn, tilt: tilt); all.append(try await Self.look(last.image).words) }
+        var words = Self.vote(all)
+        if Self.agreed(words) < 0.8 {   // the readings guess: perhaps the print is small
+            let zoom = 1.8, fine = pdf == nil ? i : try image(n, long: Self.long * zoom); var near: [[Piece]] = []
+            for long in sizes { near.append(try await Self.close(Self.sheet(fine, long: long * zoom, turn: turn, tilt: tilt).image)) }
+            let closer = Self.vote(near)
+            if Self.agreed(closer) > Self.agreed(words), much(closer) > much(words) / 2 {   // large words may only be whole from further away
+                words = closer + words.filter { p in p.c > 30 && !closer.contains { $0.box.intersects(p.box) } }
+            }
+        }
         let s = last!, w = Double(s.image.width), h = Double(s.image.height), side = turn % 180 != 0, k = sizes.last! / Double(max(whole.width, whole.height))
         // Places belong to the page as it is, not as it was flattened: that is what gets shown beside them.
         let place = { (x: Double, y: Double) -> CGPoint in
             let p = s.place(CGPoint(x: x * w, y: y * h)); guard let back else { return p }
             return Self.turned(back(Self.turned(p, -turn)), turn)
         }
-        return Page(w: Int(Double(side ? whole.height : whole.width) * k), h: Int(Double(side ? whole.width : whole.height) * k), turn: turn, lines: Self.rows(Self.vote(all)).map { $0.map { p in
+        return Page(w: Int(Double(side ? whole.height : whole.width) * k), h: Int(Double(side ? whole.width : whole.height) * k), turn: turn, lines: Self.rows(words).map { $0.map { p in
             let l = place(p.box.minX, p.box.midY), r = place(p.box.maxX, p.box.midY), a = place(p.box.midX, p.box.minY), b = place(p.box.midX, p.box.maxY)
             return Word(t: p.t, x: l.x, y: (a.y + b.y) / 2 - (b.y - a.y) / 2, w: max(0, r.x - l.x), h: max(0, b.y - a.y), c: p.c) } })
     }

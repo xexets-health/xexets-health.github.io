@@ -42,6 +42,15 @@ func pdf(_ pages: Int, scanned: Bool = false, rotated: Int = 0) -> Data {
     if rotated == 0 { return out as Data }
     let d = PDFDocument(data: out as Data)!; for i in 0..<d.pageCount { d.page(at: i)!.rotation = rotated }; return d.dataRepresentation()!
 }
+/// As Notes exports it: a title, and the report as a small picture on part of the page.
+let shrunk = 0.47, corner = CGPoint(x: 90, y: 110)   // its size, and its top left corner in points
+func note() -> Data {
+    let out = NSMutableData(); var box = CGRect(origin: .zero, size: a4); let c = CGContext(consumer: CGDataConsumer(data: out)!, mediaBox: &box, nil)!
+    let scan = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(photo(long: 2200) as CFData, nil)!, 0, nil)!
+    c.beginPDFPage(nil); NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+    ("Analisi del sangue" as NSString).draw(at: CGPoint(x: 77, y: 760), withAttributes: [.font: NSFont.boldSystemFont(ofSize: 20)])
+    c.draw(scan, in: CGRect(x: corner.x, y: 842 - corner.y - 842 * shrunk, width: 595 * shrunk, height: 842 * shrunk)); c.endPDFPage(); c.closePDF(); return out as Data
+}
 /// Rows whose cells aren't all on one line, and cells that are wrong. A wrong one marked as doubtful counts apart. "%" on its own is often not seen.
 struct Outcome { var apart: [String] = [], wrong: [String] = [], doubtful = 0, right = 0, number = false }
 func compare(_ p: Page) -> Outcome {
@@ -49,18 +58,18 @@ func compare(_ p: Page) -> Outcome {
     for r in rows {
         guard let l = p.lines.first(where: { $0.first?.t.hasPrefix(r[0].prefix(3)) ?? false }) else { o.apart.append(r[0]); continue }
         var rest = plain(l.map(\.t).joined()); let doubt = l.contains { $0.c < 50 }
-        if l.count < 3 || !l.contains(where: { $0.x > 0.5 }) { o.apart.append("\(r[0]): \(l.map(\.t).joined(separator: " "))"); continue }
+        if l.count < 3 || (l.last!.x - l.first!.x) < 0.2 { o.apart.append("\(r[0]): \(l.map(\.t).joined(separator: " "))"); continue }
         for cell in r { if let at = rest.range(of: plain(cell)) { rest.removeSubrange(rest.startIndex..<at.upperBound); o.right += 1 } else if doubt || cell == "%" { o.doubtful += 1 } else { if cell == r[1], !(cell.hasSuffix(" *") && rest.hasPrefix(plain(String(cell.dropLast(2))))) { o.number = true }; o.wrong.append("\(cell) -> \(rest)") } }
     }
     return o
 }
 var bad = 0, right = 0, doubtful = 0, wrong = 0
 func check(_ name: String, _ ok: Bool, _ more: String = "") { if !ok { bad += 1 }; print(ok ? "ok" : "BAD", name, more) }
-func whole(_ name: String, _ d: Data, _ kind: String, turn: Int = 0, loose: Double = 0.03) async {
+func whole(_ name: String, _ d: Data, _ kind: String, turn: Int = 0, loose: Double = 0.03, at: CGPoint = CGPoint(x: 40.0 / 595, y: 212.0 / 842)) async {
     let t = Date.now
     do { let p = try await Paper(d, kind: kind).read(1), o = compare(p), w = p.lines.first { $0.first?.t.hasPrefix("Emo") ?? false }?.first
         right += o.right; doubtful += o.doubtful; wrong += o.wrong.count
-        let placed = w.map { abs($0.x - 40.0 / 595) < loose && abs($0.y - 212.0 / 842) < loose } ?? false
+        let placed = w.map { abs($0.x - at.x) < loose && abs($0.y - at.y) < loose } ?? false
         check(name, o.apart.isEmpty && !o.number && o.wrong.count <= 2 && p.turn == turn && placed, String(format: "%.1fs, turn %d, %d right, %d doubtful ", Date.now.timeIntervalSince(t), p.turn, o.right, o.doubtful) + (placed ? "" : "misplaced \(w.map { "\($0.x) \($0.y)" } ?? "") ") + (o.apart + o.wrong).joined(separator: "; "))
     } catch { check(name, false, "\(error)") }
 }
@@ -69,6 +78,9 @@ if CommandLine.arguments.contains("--look") {   // where every word of one diffi
     for l in try await Paper(photo(lean: 0.06), kind: "image/jpeg").read(1).lines { print(l.map { String(format: "%@ (%.3f %.4f h%.4f c%d)", $0.t, $0.x, $0.y + $0.h / 2, $0.h, $0.c) }.joined(separator: "  ")) }
     exit(0)
 }
+func notes() async { for f in ["Helvetica", "Times New Roman", "Helvetica-Oblique"] { face = f; await whole("\(f), small on a page from Notes", note(), "pdf", at: CGPoint(x: (corner.x + 40 * shrunk) / 595, y: (corner.y + 212 * shrunk) / 842)) } }
+if CommandLine.arguments.contains("--small") { await notes(); exit(bad == 0 ? 0 : 1) }
+await notes()
 for f in ["Helvetica", "Times New Roman", "Menlo"] { face = f
     await whole("\(f), straight", photo(), "image/jpeg"); await whole("\(f), small", photo(long: 1600), "image/jpeg")
     await whole("\(f), tilted 2 degrees", photo(tilt: 2), "image/jpeg", loose: 0.05); await whole("\(f), tilted -4 degrees in shade", photo(tilt: -4, shade: true), "image/jpeg", loose: 0.09)
