@@ -1,7 +1,7 @@
 // Keeps one complete copy of the app itself on the device, so it opens without a connection.
 // Records never pass through here, and neither does anything sent to Microsoft.
 // VERSION and FILES are written by scripts/stamp.mjs.
-const VERSION = "records-2fae09d4dd0e";
+const VERSION = "records-f6a2d66806e6";
 const FILES = {
   "./": "sha256-uTwq8p8l6L4oPRb5YY6UIaI5Qp4hB8d+CqV/NSaCUWo=",
   "app.css": "sha256-u8eH+JnqKOOWKccMeopbXoctyJLSCVqNYoVk9CfDwbI=",
@@ -11,7 +11,7 @@ const FILES = {
   "icons/icon-512.png": "sha256-D3j3y5ueuiczp63UT4Y5X6r3tlTa/rv1V7MRcKCH44Y=",
   "js/after-lock.js": "sha256-ONu4gHC3DV0Cigkke0eHhTHCTyLFIprN2e8B7GnOXUE=",
   "js/app.js": "sha256-r8RqtUcZMdQcda9X2UunNEHvSMpdSrY2husXLJy0/aI=",
-  "js/catalogue.js": "sha256-9Pi1H22VtxcUmoHhV8+Eze3cuZG8EfmJC4ar1Tvf1I4=",
+  "js/catalogue.js": "sha256-njxugadyr/r+NQ+xG4+Sgfit7zDdx3FPxTpFcpLpfwA=",
   "js/chart.js": "sha256-XMQlzi+OGixHHjPKGG9zfurqsWjsUu7k4zLS3mrNjTI=",
   "js/crypto.js": "sha256-WRbDJtDbl4KjKO5V1eUFdZsFF2chIuGA9T9LXRCLTpI=",
   "js/entries.js": "sha256-4BuRxIwogmCDPudusXzVBts8CBh6ebYkekr38zKr8kc=",
@@ -47,11 +47,11 @@ const FILES = {
   "js/screens/tags.js": "sha256-DpXW/D8Usk0+iXwOZ/tUxIYqNWzvhjgKMOk/ziT3+5c=",
   "js/screens/tests.js": "sha256-odJfKpBoEs50CAcmUv/pCw/P3QaB7/PwpbLuIqLlL9A=",
   "js/screens/texts.js": "sha256-dJDHqG1ptrkI/xtdGXcFris+gVW1TAzfj/9Me4hwoGA=",
-  "js/screens/tidy.js": "sha256-MBhtaML5OnikPdh9crKw+DjCGMiOKA/pwAUe7GXWCWI=",
+  "js/screens/tidy.js": "sha256-th/CIKw8zBKttxbu+Hsqs7trXeOF25t6GgATC2DjrpA=",
   "js/screens/timeline.js": "sha256-pDm9B2aKcq7Rc7tkxxri9UDYi2n9swLmffbStQcZnzE=",
   "js/secrets.js": "sha256-WSPdq1PoytRMR8yZ4XPyh0jPYRlXqUA+V+F7Ej/ze0w=",
   "js/session.js": "sha256-PvTXX3aEKRv5PrvbANnNT2TrSvOGBDcFtlQxP78XXVE=",
-  "js/suggest.js": "sha256-daTI3NOu6FgkqzuEb9602v/YiMeXdj/8Mna31CV0fkY=",
+  "js/suggest.js": "sha256-/Wz3+KfdXbepR5Le3Fp47XN6ZJsim/fNeGJK07pbdtA=",
   "js/tidy.js": "sha256-l41AyCEB6wcNnr8nhCKznSlK6QPiQ4ospmavsZIqTk4=",
   "js/ui.js": "sha256-f8Fd48nSvsFQlcTdBF9bzguBFnBdd8UGYpnb7TfS7Zk=",
   "js/values.js": "sha256-8ACHXezwSf0W2dVu2BL+kNjgsTXpWnE0Or/GRD4uKdc=",

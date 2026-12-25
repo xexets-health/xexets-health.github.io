@@ -251,6 +251,16 @@ export function likelyUnit(text) {
   return good ? (good === tries[0] ? good : readUnit(good)) : null;
 }
 
+// Apple's recogniser takes l, I, i, 1, | and / for one another: "mg/di", "ngimi", "Ul/mL".
+const alike = (s) => s.toLowerCase().replace(/\s+/g, "").replace(/[µμ]/g, "u").replace(/[iI1|/]/g, "l");
+/** For a unit badly read from a picture: the only unit of this test that looks the same, or null. */
+export function unitOf(text, testId) {
+  const t = String(text).trim(), units = byId.get(testId)?.units;
+  if (!t || !units || isUnit(t)) return null;
+  const good = new Set([...unitNames].filter(([, u]) => u in units).flatMap(([k, u]) => [k, k.replace("iu", "ui")].flatMap((x) => [x, x.replace("/", "")]).filter((x) => alike(x) === alike(t)).map(() => u)));
+  return good.size === 1 ? [...good][0] : null;
+}
+
 const line = (f) => (Array.isArray(f) ? f : [f, 0]);
 /** null when there is no safe conversion. */
 export function convert(testId, number, from, to) {

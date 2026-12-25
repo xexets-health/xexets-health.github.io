@@ -53,7 +53,7 @@ async function find(id, alive) {
   for (const f of readFiles(r, e)) list.push({ file: f.id, reading: await readingOf(f, alive) });
   if (!alive()) return null;
   const s = list.length ? applyReading(d, combine(list)) : null, kind = d.kind === "note" && s && s.kind !== "note" ? s.kind : d.kind;
-  return { base, fields: { title: d.title, kind, date: d.date, dateIs: d.dateIs || (kind === "lab" && d.date ? "sample" : ""), place: d.place }, rows: d.results.filter((x) => x.at && !(x.id in d.seen)), left: d.review?.left || [], names: d.review?.names || [], turns: d.review?.turns || {}, picture: !!d.review?.picture && list.some((x) => x.reading.sure), typed: base.results.length };
+  return { base, fields: { title: d.title, kind, date: d.date, dateIs: d.dateIs || (kind === "lab" && d.date ? "sample" : ""), place: d.place }, rows: d.results.filter((x) => x.at && !(x.id in d.seen)), left: d.review?.left || [], names: d.review?.names || [], turns: d.review?.turns || {}, picture: !!d.review?.picture && list.some((x) => x.reading.sure), scanned: list.some((x) => !x.reading.sure), typed: base.results.length };
 }
 
 // ------------------------------------------------------------------ the document, with the chosen row marked
@@ -171,6 +171,7 @@ function build(id) {
       el("div", { class: "tidy-fields" }, box("title", "Title", { placeholder: titleOf({ ...entryById(records(), id), ...f, title: "" }) }), choice("Type", Object.entries(KINDS), f.kind, (v) => { f.kind = v; }).node, box("date", "Date"), box("place", f.kind === "lab" ? "Lab" : "Place")),
       w.typed > 0 && p(`${count(w.typed, "result")} already in this record. They stay as they are.`),
       w.rows.length > 0 ? said : readFiles(records(), e).length > 0 && p("No new values were found in the document."), rows.node,
+      w.scanned && el("p", { class: "hint" }, "This document is a picture, so some values may be missing or wrong. If you have the PDF from the lab, attach that instead: its text is read exactly."),
       w.picture && el("p", { class: "hint" }, "Part of the document is a picture. Check that no value is missing."),
       ends(), el("div", { class: "pair" }, other("Open the record", () => openEntry(id), "plain"), other("Type in more", () => editEntry(editable(records(), id)), "plain"))].filter(Boolean));
     rows.draw();

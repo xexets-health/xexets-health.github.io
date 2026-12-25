@@ -1,6 +1,6 @@
 // From the words of a document to a suggestion the user can check. Whatever isn't certain is marked, and says why.
 import { readValue, readRange, rangeFor, bySex, readDate } from "./values.js";
-import { matchTest, readUnit, isUnit } from "./catalogue.js";
+import { matchTest, readUnit, isUnit, unitOf } from "./catalogue.js";
 import { checkResult } from "./entries.js";
 
 const plain = (s) => String(s).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
@@ -141,6 +141,17 @@ function testFor(name, unit, section, extra) {
   const any = matchTest(name, "", extra), fit = (any.options || [any.test]).filter((t) => t && (t.id.startsWith("test:") || (t.group === "Urine") === urine)), byUnit = fit.filter((t) => !t.units || readUnit(unit) in t.units);
   return byUnit.length === 1 ? byUnit[0] : fit.length === 1 && !(isUnit(unit) && fit[0].units) ? fit[0] : null;
 }
+/** Were the value or the range hard to read? A name and a unit the app knows were read well enough, and a dash alone says nothing. */
+function inDoubt(row, words) {
+  const left = [...words], drop = (text) => { for (const t of text.split(/\s+/)) { const i = left.findIndex((w) => w.t === t); if (i >= 0) left.splice(i, 1); } };
+  if (row.test) { drop(row.name); if (isUnit(row.unit)) drop(row.wrote); }
+  return left.some((w) => w.c < SURE && /[\p{L}\d]/u.test(w.t));
+}
+/** What the scanner often gives for the dash of a range, or leaves out: "70 • 400", "9.3 17.0". -> [range, was it left out?] */
+function mendRange(text) {
+  const m = text.match(/^(\d[\d.,]*)\s*[•·.]?\s+(\d[\d.,]*)$/), t = m && `${m[1]} - ${m[2]}`, r = m && !readRange(text) && readRange(t);
+  return r && r.low < r.high ? [t, !/[•·]/.test(text)] : [text, false];
+}
 const decimals = (s) => (String(s).match(/\d+(?:[.,]\d+)?/g) || []).map((n) => (n.match(/[.,](\d+)/)?.[1] || "").length);
 function judge(row, words, sure, extra, doubt) {
   const why = [...doubt], value = readValue(row.raw, { test: row.test || undefined }), known = { items: { ...Object.fromEntries((extra.tests || []).map((t) => [t.id, { ...t, type: "test" }])), sex: { type: "setting", id: "sex", value: extra.sex || "" } } };
@@ -156,7 +167,7 @@ function judge(row, words, sure, extra, doubt) {
     else if (value.kind === "number" && own === 0 && Math.min(...ends) > 0) why.push("The range has decimals and the value doesn't. Check the decimal comma.");
   }
   for (const w of checkResult(known, { id: "new", entry: "new", date: "", note: "", ...row, test: row.test || "none" })) if (!why.includes(w.text)) why.push(w.text);
-  if (!sure && words.some((w) => w.c < SURE)) why.push("Part of this row was hard to read.");
+  if (!sure && inDoubt(row, words)) why.push("Part of this row was hard to read.");
   return why;
 }
 /** Where words are on their page. parts: each column's stretch, so a picture of the row can leave out the space between. */
@@ -250,7 +261,9 @@ function results(reading, extra) {
     early?.missed();
   });
   return { left, day: days.size === 1 ? [...days][0] : "", loose: rows.filter((x) => x.loose).length, rows: rows.map(({ row: cells, words, section: s, doubt, page, group }) => {
-    const split = takeUnit(cells), row = { ...split, range: rangeFor(normalPart(split.range), { sex: extra.sex }) }, test = testFor(row.name, row.unit, s.kind, extra)?.id || null, unsure = urine && !s.firm && shared(row.name, extra) ? ["This test is done in blood and in urine. Check which one this is."] : [], why = judge({ ...row, test }, words, reading.sure, extra, [...doubt, ...unsure]);
+    const split = takeUnit(cells), range = rangeFor(normalPart(split.range), { sex: extra.sex }), [mended, lost] = reading.sure ? [range] : mendRange(range), test = testFor(split.name, split.unit, s.kind, extra)?.id || null, row = { ...split, range: mended, unit: (!reading.sure && unitOf(split.unit, test)) || split.unit };
+    if (lost) doubt.push("The dash of the range couldn't be seen. Check the range.");
+    const unsure = urine && !s.firm && shared(row.name, extra) ? ["This test is done in blood and in urine. Check which one this is."] : [], why = judge({ ...row, test, wrote: split.unit }, words, reading.sure, extra, [...doubt, ...unsure]);
     return { ...row, test, clear: !why.length, why, at: around(words, page, reading.pages[page - 1], group) };
   }) };
 }
