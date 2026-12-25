@@ -15,7 +15,7 @@ export function healthPage(type) {
   const row = (i) => el("li", {}, el("button", { type: "button", onclick: () => editHealth(editableHealth(records(), i.id)) }, i.conflictOf && flag("Second version, changed on two devices"), el("span", { class: "title" }, describe(i)), el("span", { class: "hint" }, [i.reaction, span(i), i.text].filter(Boolean).join(". "))),
     i.conflictOf && el("div", { class: "pair" }, action("Use this version", () => change((x) => useVersion(x, i.id)), "second"), action("Delete this version", () => change((x) => dropVersion(x, i.id)), "second")));
   const now = all.filter((i) => !ended(i)), past = all.filter(ended), one = HEALTH[type].toLowerCase();
-  return { title: PLURAL[type], body: [now.length ? el("ul", { class: "rows" }, now.map(row)) : p("None recorded."),
+  return { title: PLURAL[type], of: "overview", body: [now.length ? el("ul", { class: "rows" }, now.map(row)) : p("None recorded."),
     el("button", { type: "button", class: "main", onclick: () => editHealth({ form: "health", type, id: newId(), seen: {} }) }, `Add ${/^[aeiou]/.test(one) ? "an" : "a"} ${one}`),
     past.length > 0 && [el("h2", {}, "In the past"), el("ul", { class: "rows" }, past.map(row))]] };
 }

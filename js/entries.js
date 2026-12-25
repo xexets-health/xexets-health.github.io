@@ -91,6 +91,11 @@ export function renameLabel(r, from, to) {
   if (!name) throw new Error("Give the tag a name.");
   relabel(r, from, [name]);
 }
+/** One tag on several records at once. */
+export function addLabel(r, ids, label) {
+  const known = labels(r).map((x) => x.label), [name] = cleanLabels([label], known), wanted = new Set(ids); if (!name) throw new Error("Give the tag a name.");
+  for (const e of entries(r)) if (wanted.has(e.id) && !e.labels.some((l) => labelKey(l) === labelKey(name))) putItem(r, { ...r.items[e.id], labels: cleanLabels([...e.labels, name], known) });
+}
 export const removeLabel = (r, label) => relabel(r, label, []);
 
 // ------------------------------------------------------------------ saving

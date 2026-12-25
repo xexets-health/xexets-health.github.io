@@ -1,11 +1,11 @@
-// Moving between pages: three lists and Add, what is open on top of them, and the way back.
+// Moving between pages: two lists and Add, what is open on top of them, and the way back.
 import { el, p, show, guard } from "../ui.js";
 
 /** Filled in by app.js: keeper, device, notices(), trouble(), settings(). */
 export const app = {};
 /** name -> { label, pane() }. Each screen file adds its own. */
 export const sections = {};
-const PLACES = ["overview", "timeline", "add", "tests"];
+const PLACES = ["overview", "timeline", "add"];
 let section = "overview", trail = [], live = false, seen = "", fromSide = false, drawn = -1;
 
 export const records = () => app.keeper.records;
@@ -39,7 +39,7 @@ function divider() {
 }
 /** How far down the open page is. Beside a list, the page scrolls on its own. */
 const spot = () => document.querySelector(".wide .sheet")?.scrollTop ?? scrollY;
-const search = () => { visit(sections.search.pane); };
+export const search = () => { visit(sections.search.pane); };
 export const back = (label, go) => el("button", { type: "button", class: "plain", onclick: go }, label);
 export const tabs = () => PLACES.map((name) => ({ label: sections[name].label, icon: name, current: live && section === name, go: () => goTo(name) }));
 export const tools = (at = "") => [...(live && roomy() && section !== "add" && at !== "settings" ? [{ label: list.hidden ? "Show list" : "Hide list", icon: "side", go: toggleList }] : []), { label: "Search", icon: "search", current: at === "search", go: search }, { label: "Settings", icon: "settings", current: at === "settings", go: () => app.settings() }];
@@ -75,6 +75,7 @@ export function goTo(name) { section = name; trail = []; paint(); }
 /** Opens a page on top. draw() -> { title, body }. From the list at the side, it replaces the open one. */
 export function visit(draw) {
   if (fromSide) trail = [];
+  else if (!trail.length && isWide() && live) { const { first } = sections[section].pane(); if (first) trail.push({ draw: first }); }   // so there's a way back to it
   fromSide = false;
   if (trail.length) trail.at(-1).top = spot(); else listTop[section] = spot();
   trail.push({ draw }); paint();

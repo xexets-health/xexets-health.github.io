@@ -6,7 +6,7 @@ import { openLocal, onlyTab } from "./local.js";
 import { checkPassword, generatePassword, sameGroup } from "./secrets.js";
 import { unb64 } from "./vault.js";
 import { entries, extras, setSetting, openDraft, isSaved } from "./entries.js";
-import { app, back, tabs, tools, goTo, refresh, reset, startList, toggleList } from "./screens/frame.js";
+import { app, back, tabs, tools, goTo, refresh, reset, startList, toggleList, search } from "./screens/frame.js";
 import { unfinished, isOpen, forget } from "./screens/draft.js";
 import { editEntry, editHealth, dropFiles } from "./screens/edit.js";
 import { mac } from "./mac.js";
@@ -455,7 +455,7 @@ async function run() {
   const free = () => keeper.unlocked && !keeper.trouble;
   addEventListener("dragover", (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = free() ? "copy" : "none"; } });
   addEventListener("drop", (e) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); if (free()) dropFiles([...e.dataTransfer.files]); } });
-  for (const [name, go] of Object.entries({ new: () => goTo("add"), find: () => tools()[0].go(), settings })) mac?.on(name, () => free() && !isOpen() && go());
+  for (const [name, go] of Object.entries({ new: () => goTo("add"), find: search, settings })) mac?.on(name, () => free() && !isOpen() && go());
   mac?.on("lock", () => keeper.lock());
   mac?.on("sleep", () => keeper.leave());   // also before quitting
   await boot();

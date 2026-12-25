@@ -2,7 +2,7 @@
 import { items, entries, resultsOf, lostResults, titleOf, dateText, localDay, KINDS, HEALTH, extras } from "./entries.js";
 import { showDate } from "./values.js";
 import { testById } from "./catalogue.js";
-import { read, FLAGS } from "./views.js";
+import { read, FLAGS, bloodType } from "./views.js";
 import { waiting } from "./waiting.js";
 import { zipParts } from "./zip.js";
 import { StopError } from "./reading.js";
@@ -36,11 +36,11 @@ export function readable(r, { names, failed, older, now }) {
   const extra = extras(r), list = [...entries(r)].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)), files = (l) => (l?.length ? `<p>${l.map((f) => (names[f.id] ? `<a href="${linked(names[f.id])}">${safe(f.name)}</a>` : `${safe(f.name)} (not in this copy)`)).join("<br>")}</p>` : "");
   const results = (l) => (l.length ? `<table><tr><th>Test</th><th>Result</th><th>Unit</th><th>Range</th><th></th></tr>${l.map((x) => `<tr><td>${safe(x.name)}${testById(x.test, extra) && testById(x.test, extra).name !== x.name ? `<br><small>${safe(testById(x.test, extra).name)}</small>` : ""}</td><td>${safe(x.raw)}</td><td>${safe(x.unit)}</td><td>${safe(x.range)}</td><td>${safe([FLAGS[read(x, extra).flag], x.conflictOf && "second version", x.note].filter(Boolean).join(". "))}</td></tr>`).join("")}</table>` : "");
   const summary = Object.entries(HEALTH).map(([type, name]) => { const l = items(r, type); return l.length ? `<h3>${name}</h3><ul>${l.map((i) => `<li>${safe([i.name, i.reaction, i.dose, i.how, i.since && `since ${showDate(i.since)}`, i.until && `until ${showDate(i.until)}`, i.text].filter(Boolean).join(", "))}</li>`).join("")}</ul>` : ""; }).join("");
-  const lost = lostResults(r), wait = waiting(r);
+  const blood = bloodType(r), lost = lostResults(r), wait = waiting(r);
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>Health records</title><style>${STYLE}</style></head><body>
 <h1>Health records</h1><p>Exported ${safe(showDate(localDay(now)))}. This copy isn't encrypted: anyone who has it can read it. If there are several ZIP files, unpack them all into one folder so that the links work.</p>
 ${failed.length || older ? `<div class="warn"><strong>This copy is not complete.</strong>${failed.length ? `<ul>${failed.map((f) => `<li>${safe(f.name)}: ${safe(f.why)}</li>`).join("")}</ul>` : ""}${older ? "<p>Records locked with an earlier password are not included.</p>" : ""}</div>` : ""}
-${summary && `<h2>Health summary</h2>${summary}`}
+${(summary || blood) ? `<h2>Health summary</h2>${blood ? `<h3>Blood type</h3><p>${safe(blood.text)}</p>` : ""}${summary}` : ""}
 <h2>Records</h2>${list.map((e) => `<article><h3>${safe(titleOf(e))}</h3><p>${safe([dateText(e), KINDS[e.kind], e.place, e.person, e.conflictOf && "second version"].filter(Boolean).join(", "))}${e.folder ? `<br>Folder on the Mac: ${safe(e.folder)}` : ""}${e.labels?.length ? `<br>Tags: ${safe(e.labels.join(", "))}` : ""}</p>${results(resultsOf(r, e.id))}${e.text ? `<p class="text">${safe(e.text)}</p>` : ""}${files(e.files)}</article>`).join("\n") || "<p>None.</p>"}
 ${lost.length ? `<h2>Results without a report</h2>${results(lost)}` : ""}
 ${wait.length ? `<h2>Documents not checked yet</h2>${wait.map((w) => files(w.files)).join("")}` : ""}

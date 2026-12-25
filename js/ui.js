@@ -77,7 +77,7 @@ export async function step(work) {
 }
 
 const SVG = "http://www.w3.org/2000/svg";
-const ICONS = { overview: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", timeline: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", add: "M12 5v14M5 12h14", tests: "M4 4v16h16M7 15l4-5 3 3 5-7", search: "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20",
+const ICONS = { overview: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", timeline: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4", add: "M12 5v14M5 12h14", search: "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4zM9 14.8a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4z", next: "M9 5l7 7-7 7", side: "M4 5h16v14H4zM10 5v14" };
 export function icon(name) {
   const s = document.createElementNS(SVG, "svg"), d = document.createElementNS(SVG, "path");

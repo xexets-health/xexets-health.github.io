@@ -125,6 +125,28 @@ export function search(r, text) {
     health: Object.keys(HEALTH).flatMap((type) => items(r, type)).filter((i) => hit([i.name, HEALTH[i.type], i.dose, i.how, i.reaction, i.text].join(" "))),
   };
 }
+/** Records with any of these words, newest first. Commas between them; * at the end stands for any ending. named: it is in the title, a tag, the doctor, the place or a file's name, not only in the text. */
+export function matching(r, text) {
+  const terms = fold(String(text ?? "")).split(",").map((t) => t.trim()).filter((t) => /[\p{L}\p{N}]/u.test(t)).map((t) => t.replace(/\*+$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + (t.endsWith("*") ? "[\\p{L}\\p{N}]*" : "")); if (!terms.length) return [];
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])(${terms.join("|")})(?![\\p{L}\\p{N}])`, "u"), inside = new Map(items(r, "text").map((t) => [t.id.slice(5), t]));
+  return timeline(r).flatMap((y) => y.entries).flatMap((x) => {
+    const e = x.entry, named = re.test(fold([e.title, ...e.labels, e.person, e.place, ...(e.files || []).map((f) => f.name.replace(/_/g, " "))].join("\n"))); if (named) return [{ ...x, named }];
+    for (const s of [{ from: "", text: e.text || "", low: fold(e.text || "") }, ...(e.files || []).filter((f) => inside.has(f.id)).map((f) => ({ from: f.name, text: inside.get(f.id).text || "", low: lowText(inside.get(f.id)).low }))]) { const m = re.exec(s.low); if (m) return [{ ...x, named, found: around([s], [m[0]]) }]; }
+    return [];
+  });
+}
+const EYE = /\b(eyes?|eyesight|ocul\w*|oftal\w*|oph?th?al\w*|ottic[aoih]\w*|optic\w*|optom\w*|orthopt\w*|ortott\w*|occhi\w*|visus|retin(a|e|ic\w*|op\w*)|cornea\w*|glaucom\w*|catara\w*|glasses|spectacles)\b/;
+/** Newest first: the latest eye test, and everything else whose title, tags, doctor, place or file names speak of eyes. */
+export function eyesight(r) {
+  const all = timeline(r).flatMap((y) => y.entries), measured = all.find((x) => x.entry.kind === "eye" && !x.entry.conflictOf) || null;
+  const about = (e) => e.kind === "eye" || EYE.test(plain([e.title, ...e.labels, e.person, e.place, ...(e.files || []).map((f) => f.name)].join(" ").replace(/_/g, " "))) || /\b(della|esame|controllo|test) vista\b/.test(plain([e.title, ...e.labels].join(" ")));
+  return { measured, others: all.filter((x) => x !== measured && about(x.entry)) };
+}
+/** As the user set it. Otherwise word for word from the newest report, never worked out. -> { text, set, report, from } or null */
+export function bloodType(r) {
+  const set = r.items.blood && !r.items.blood.deleted ? r.items.blood.value || "" : "", all = usable(r), group = all.get("blood-group")?.at(-1), rh = group && all.get("rh-factor")?.findLast((x) => x.entry === group.entry), report = group ? [group.raw, rh && `Rh ${rh.raw}`].filter(Boolean).join(", ") : "";
+  return set || report ? { text: set || report, set, report, from: group ? entryById(r, group.entry) : null } : null;
+}
 /** Every file that still has to be scanned before its words can be found: [{ file, entry }]. */
 export function toScan(r) { const states = textStates(r), seen = new Set(); return entries(r).flatMap((e) => (e.files || []).filter((f) => needsScan(f, states) && !seen.has(f.id) && seen.add(f.id)).map((file) => ({ file, entry: e.id }))); }
 export const years = (r) => [...new Set(entries(r).map((e) => e.date.slice(0, 4)))].sort().reverse();

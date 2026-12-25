@@ -51,17 +51,17 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
       const js = await page(t);
       assert.deepEqual(await js("const o=[]; demo.keeper.session.hiddenMs=600; dispatchEvent(new Event('blur')); await w(200); dispatchEvent(new Event('focus')); await w(800); o.push(demo.keeper.unlocked); dispatchEvent(new Event('blur')); await w(200); document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); await w(800); o.push(demo.keeper.unlocked); dispatchEvent(new Event('blur')); await w(1200); o.push(demo.keeper.unlocked, h()); return o"), [true, true, false, "Locked"]);
     }),
-    t.test("Overview: health first, then the latest blood test, flags, pins and the rest", async (t) => {
+    t.test("Overview: health first, then what is pinned; values out of range have their own page", async (t) => {
       const js = await page(t);
-      const r = await js("document.querySelectorAll('details').forEach(d=>{d.open=true}); return [h(), [...document.querySelectorAll('.sheet h2, .sheet summary')].map(e=>e.innerText.replace(/\\s+/g,' ').trim()), text()]");
-      assert.equal(r[0], "Overview"); assert.deepEqual(r[1].slice(0, 3), ["Outside the lab's range", "Pinned", "All other tests"]); assert.match(r[1][3], /^Blood count 2$/);
-      const s = r[2].replace(/\s+/g, " "); assert.match(s, /Allergies Penicillin.*Medications Vitamin D3, 1000 IU, daily.*Conditions None recorded.*Vaccinations Tetanus, 9 May 2022/); assert.match(s, /Latest blood test 12 Nov 2026, Laboratorio Aurora\. 7 results, 2 flagged/); assert.match(s, /LDL cholesterol.*138 mg\/dL ▲ High.*Vitamin D.*18,6 \* ng\/mL ▼ Low.*Pinned.*TSH.*2,10 mUI\/L/); assert.match(s, /14 Mar 2023, 3 years old/);
+      const r = await js("const a=[h(), [...document.querySelectorAll('.sheet h2')].map(e=>e.textContent), text()]; go('Out of range'); a.push(text()); go('Back'); return a");
+      assert.equal(r[0], "Overview"); assert.deepEqual(r[1], ["Pinned"]);
+      const s = r[2].replace(/\s+/g, " "); assert.match(s, /Latest blood test 12 Nov 2026, Laboratorio Aurora Out of range values 2 tests/); assert.match(s, /Allergies Penicillin.*Conditions None recorded.*Medications Vitamin D3, 1000 IU, daily.*Vaccinations Tetanus, 9 May 2022.*Blood type None recorded.*Pinned.*TSH.*2,10 mUI\/L/); assert.match(r[3].replace(/\s+/g, " "), /LDL cholesterol.*138 mg\/dL ▲ High.*Vitamin D.*18,6 \* ng\/mL ▼ Low/);
       assert.equal(await js("b('Latest blood test').click(); return h()"), "Blood test, Laboratorio Aurora");
     }),
 
     t.test("Timeline: filters by type and tag, search in either language, and one button to clear", async (t) => {
       const js = await page(t), titles = "[...document.querySelectorAll('.entries .title')].map(e=>e.textContent)";
-      assert.deepEqual(await js(`go('Timeline'); const o=[]; go('Scan report'); o.push(${titles}.length, b('Scan report').getAttribute('aria-pressed')); go('Scan report'); go('Yearly check'); o.push(${titles}); go('Clear'); o.push(${titles}.length); fill('Search','platelets'); o.push(${titles}); fill('Search','ginocchio'); o.push(text().includes('Nothing matches')); return o`),
+      assert.deepEqual(await js(`go('Timeline'); const o=[]; go('Filters'); go('Scan report'); o.push(${titles}.length, b('Scan report').getAttribute('aria-pressed')); go('Scan report'); go('Yearly check'); o.push(${titles}); go('Clear'); o.push(${titles}.length); fill('Search','platelets'); o.push(${titles}); fill('Search','ginocchio'); o.push(text().includes('Nothing matches')); return o`),
         [1, "true", ["Visit, Dr Ellis", "Blood test, Harbour Clinic"], 9, ["Blood test, Laboratorio Aurora", "Blood test, Harbour Clinic", "Blood test, Laboratorio Aurora"], true]);
       assert.deepEqual(await js("fill('Search','dentist'); await demo.keeper.lock(); await unlock(); go('Timeline'); return find('Search').value"), "");
     }),
@@ -72,12 +72,12 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
     }),
     t.test("the list shows which record or test is open, also while searching and after coming back", async (t) => {
       const js = await page(t); await js.size(1300, 850);
-      const r = await js("const on=()=>[...new Set([...document.querySelectorAll('.side [aria-current=true]')].map(x=>x.querySelector('.title').textContent))], n=()=>document.querySelectorAll('.side .entries [aria-current=true]').length; go('Timeline'); const o=[on().join()===h()&&n()===1]; go('Tetanus'); o.push(on(), n()); fill('Search','tet'); await w(50); o.push(on()); fill('Search',''); await w(50); o.push(on()); const {refresh}=await import('/js/screens/frame.js'); document.activeElement.blur(); refresh({force:true}); o.push(on()); go('Tests'); o.push(on().join()===h()); const b2=[...document.querySelectorAll('.side li button')].at(-1); b2.click(); o.push(on().join()===h()&&on().length===1); go('Timeline'); o.push(on().join()===h()); go('Blood test, Lab'); const rec1=h(); document.querySelector('.sheet .results button').click(); o.push(h()!==rec1&&on().join()===rec1); return o");
+      const r = await js("const on=()=>[...new Set([...document.querySelectorAll('.side [aria-current=true]')].map(x=>x.querySelector('.title').textContent))], n=()=>document.querySelectorAll('.side .entries [aria-current=true]').length; go('Timeline'); const o=[on().join()===h()&&n()===1]; go('Tetanus'); o.push(on(), n()); fill('Search','tet'); await w(50); o.push(on()); fill('Search',''); await w(50); o.push(on()); const {refresh}=await import('/js/screens/frame.js'); document.activeElement.blur(); refresh({force:true}); o.push(on()); go('Overview'); o.push(on().join()===h()); const b2=[...document.querySelectorAll('.side li button')].at(-1); b2.click(); o.push(on().join()===h()&&on().length===1); go('Timeline'); o.push(on().join()===h()); go('Blood test, Lab'); const rec1=h(); document.querySelector('.sheet .results button').click(); o.push(h()!==rec1&&on().join()===rec1); return o");
       assert.deepEqual(r, [true, ["Tetanus"], 1, ["Tetanus"], ["Tetanus"], ["Tetanus"], true, true, true, true]);
       await js.size(390); assert.equal(await js("go('Timeline'); return document.querySelectorAll('.sheet .entries [aria-current]').length"), 0);
     }),
     t.test("on a wide window, the list stays beside the open record, and narrowing it keeps the record", async (t) => {
-      const js = await page(t); await js.size(1200); assert.equal(await js("await w(200); go('Overview'); return h()"), "Blood test, Laboratorio Aurora"); await js("go('Timeline'); go('Knee ultrasound')");
+      const js = await page(t); await js.size(1200); assert.equal(await js("await w(200); go('Overview'); return h()"), "Overview"); await js("go('Timeline'); go('Knee ultrasound')");
       assert.deepEqual(await js("const s=document.querySelector('.side'); return [h(), s.innerText.includes('Tetanus'), s.getBoundingClientRect().right<=document.querySelector('.sheet').getBoundingClientRect().left]"), ["Knee ultrasound", true, true]);
       assert.equal(await js("go('Tetanus'); return h()"), "Tetanus"); await js.size(390); assert.deepEqual(await js("await w(200); return [h(), !!document.querySelector('.side')]"), ["Tetanus", false]);
     }),
@@ -136,7 +136,7 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
     }),
     t.test("a test page: other unit, typed values beside converted ones, pin, and links to reports", async (t) => {
       const js = await page(t);
-      const r = await js("go('Tests'); go('Glucose'); const a=text(); fill('Unit','mmol/L'); const c=text(); go('Pin'); await until(()=>text().includes('Unpin')); const svg=!!document.querySelector('svg.chart .band') && document.querySelectorAll('svg.chart .grid').length>1 && [...document.querySelectorAll('svg.chart text')].some(t=>/^[\\d.]+$/.test(t.textContent)); go('2 May 2025'); return [a, c, svg, h(), rec().items['pin:glucose'].value]");
+      const r = await js("fill('Search','glucose'); go('Glucose'); const a=text(); fill('Unit','mmol/L'); const c=text(); go('Pin'); await until(()=>text().includes('Unpin')); const svg=!!document.querySelector('svg.chart .band') && document.querySelectorAll('svg.chart .grid').length>1 && [...document.querySelectorAll('svg.chart text')].some(t=>/^[\\d.]+$/.test(t.textContent)); go('2 May 2025'); return [a, c, svg, h(), rec().items['pin:glucose'].value]");
       assert.match(r[0], /5\.2 mmol\/L/); assert.match(r[0], /mg\/dL/); assert.match(r[1], /94 mg\/dL/); assert.deepEqual(r.slice(2), [true, "Blood test, Harbour Clinic", true]);
     }),
     t.test("attachments: add, open and remove; locking leaves nothing behind", async (t) => {
@@ -172,7 +172,7 @@ test("screens", { skip: !bin && "no Chromium test browser found", concurrency: t
     }),
     t.test("a slow action that finishes later never replaces the form being typed in", async (t) => {
       const js = await page(t);
-      assert.deepEqual(await js("go('Tests'); go('Glucose'); const free=hold(); go('Pin'); await w(50); note(); fill('Note','precious'); free(); await until(()=>rec().items['pin:glucose']?.value); await w(300); return [h(), find('Note').value]"), ["New note", "precious"]);
+      assert.deepEqual(await js("fill('Search','glucose'); go('Glucose'); const free=hold(); go('Pin'); await w(50); note(); fill('Note','precious'); free(); await until(()=>rec().items['pin:glucose']?.value); await w(300); return [h(), find('Note').value]"), ["New note", "precious"]);
       assert.deepEqual(await js("go('Cancel'); go('Discard'); await until(()=>h()!=='New note' && h()!=='Leave without saving?'); go('Timeline'); go('Tetanus'); const free=hold(); go('Delete'); go('Delete'); await w(50); note(); fill('Note','again'); free(); await until(()=>rec().items.vacc1.deleted); await w(300); return [h(), find('Note').value]"), ["New note", "again"]);
     }),
     t.test("nothing on the form can be used while it is being saved", async (t) => {
