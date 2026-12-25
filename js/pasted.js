@@ -1,12 +1,12 @@
 // A record written by a model on the user's own computer, pasted in as text. The app never talks to a model: this is the prompt for it, and the way back.
-import { KINDS } from "./entries.js";
+import { KINDS, TOPICS } from "./entries.js";
 import { readDate, readValue } from "./values.js";
 
 export const PROMPT = `You copy one medical document, in Italian or English, into a short text form that an app will read. Look at the document I attach. If I attach none, ask me for it.
 
 Answer with this form only, with nothing before or after it:
 
-Type: one of ${Object.values(KINDS).join(", ")}
+Type: one of ${Object.keys(KINDS).filter((k) => !TOPICS.includes(k)).map((k) => KINDS[k]).join(", ")}
 Title: a short title in English
 Date: when the sample was taken or the exam was done, as day/month/year
 Place: the laboratory, clinic or hospital

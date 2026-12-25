@@ -2,7 +2,7 @@
 import { el, p, field, form, action, choice, sure, say, guard, whileShown } from "../ui.js";
 import { readValue, readDate, showDate } from "../values.js";
 import { TESTS, testById, matchTest, plainName, longName, readUnit, isUnit, likelyUnit } from "../catalogue.js";
-import { KINDS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult, localDay, entryById, textStates, FOLDER_TAG } from "../entries.js";
+import { KINDS, TOPICS, HEALTH, entries, items, resultsOf, extras, labels, cleanLabels, saveEntry, saveHealth, deleteHealth, checkResult, localDay, entryById, textStates, FOLDER_TAG } from "../entries.js";
 import { putItem } from "../records.js";
 import { read, places, FLAGS } from "../views.js";
 import { app, records, sections, formPage, returnTo, back, visit, roomy } from "./frame.js";
@@ -18,10 +18,11 @@ import { settle } from "../waiting.js";
 import { samePerson, rememberPatients } from "../tidy.js";
 import { findText, isComputer, scansItself } from "./texts.js";
 import { mac } from "../mac.js";
+import { typesField } from "./types.js";
 import { pasteRecord, pastedNotice, comparePasted, showOriginals } from "./paste.js";
 
-const PLACE = { lab: "Lab", eye: "Optician or clinic", measure: null, note: null }, PERSON = { visit: "Doctor", eye: "Doctor", scan: "Doctor", letter: "From", vaccination: "Given by" }, SUGGESTED_TAGS = 8;
-const HINTS = { lab: "Values from a lab report", measure: "Blood pressure, weight, temperature", eye: "Glasses, vision, eye pressure", scan: "X-ray, ultrasound, MRI", visit: "What was said and decided", letter: "From a doctor or hospital", note: "Anything else", vaccination: "Vaccine and date" };
+const PLACE = { lab: "Lab", eye: "Optician or clinic", measure: null, note: null }, PERSON = { visit: "Doctor", eye: "Doctor", scan: "Doctor", letter: "From", vaccination: "Given by", dental: "Dentist", nutrition: "Doctor", intolerance: "Doctor" }, SUGGESTED_TAGS = 8;
+const HINTS = { lab: "Values from a lab report", measure: "Blood pressure, weight, temperature", eye: "Glasses, vision, eye pressure", scan: "X-ray, ultrasound, MRI", visit: "What was said and decided", letter: "From a doctor or hospital", note: "Anything else", vaccination: "Vaccine and date", dental: "Teeth, gums, dentist", nutrition: "Diets, dietitian", intolerance: "Tests and visits about allergies" };
 const today = () => showDate(localDay(new Date()));
 const emptyRow = () => ({ id: newId(), name: "", raw: "", unit: "", range: "", note: "" });
 const isBlank = (x) => ![x.name, x.raw, x.unit, x.range, x.note].some((v) => String(v ?? "").trim());
@@ -289,23 +290,23 @@ async function save(d, fields, work, next) {
 }
 
 // ------------------------------------------------------------------ a record
-export function editEntry(d, message, { pick = "", changed = false } = {}) {
+export function editEntry(d, message, { pick = "", changed = false, typed = false } = {}) {
   if (!app.keeper.unlocked) return;
   const exists = !!entryById(records(), d.id), again = changed || (isOpen(d) && isDirty()), kind = KINDS[d.kind] ? d.kind : "note", known = places(records()), warnings = el("div", { class: "warnings", role: "alert" });
   d.form = "entry";
   let accepted = "", since = 0, f = null, said = null;
   const button = () => f.querySelector(":scope > .main");
   begin(d, { changed: !!message || again, touched: () => { said?.redraw(); if (accepted) { accepted = ""; warnings.replaceChildren(); button().textContent = "Save"; } } });
-  const hasResults = d.values || (!d.quick && ["lab", "measure", "eye"].includes(kind)) || d.results.some((x) => !isBlank(x)), results = hasResults && (kind === "eye" && fitsEyes(d.results) ? eyesField(d, touch) : resultsField(d)), tags = tagsField(d), folder = folderField(d, tags), files = filesField(d), first = d.quick || ["lab", "eye", "scan", "letter", "visit"].includes(kind);   // a document usually comes first there
+  const hasResults = d.values || (!d.quick && ["lab", "measure", "eye"].includes(kind)) || d.results.some((x) => !isBlank(x)), results = hasResults && (kind === "eye" && fitsEyes(d.results) ? eyesField(d, touch) : resultsField(d)), tags = tagsField(d), folder = folderField(d, tags), files = filesField(d), first = d.quick || ["lab", "eye", "scan", "letter", "visit", ...TOPICS].includes(kind);   // a document usually comes first there
   const date = bind(d, "date", "Date", { hint: "Day first: 3/2/2024. A month (2/2024) or a year is fine too. Without one, the day you add it is used.", placeholder: "", autocapitalize: "none" });
   date.input.addEventListener("change", () => results?.recheck?.());
   const place = PLACE[kind] === null && !d.place ? null : bind(d, "place", PLACE[kind] || "Place", { list: "places" }), person = PERSON[kind] || d.person ? bind(d, "person", PERSON[kind] || "Doctor") : null;
   const text = bind(d, "text", kind === "note" && !d.quick ? "Note" : "Notes", { type: "textarea", rows: kind === "note" && !d.quick ? "8" : "3", autocorrect: "on", spellcheck: "true", ...(kind === "note" && !d.quick && !exists ? { autofocus: true } : {}) });
   const title = bind(d, "title", kind === "vaccination" ? "Vaccine" : "Title", { hint: kind === "vaccination" ? null : "Optional. Without one, the app makes one from what you type." });
-  const type = (d.from || d.review || d.quick || exists) && choice("Type", Object.entries(KINDS), kind, (v) => { d.kind = v; touch(); editEntry(d); }).node, beside = d.pasted && !d.review && d.files.length > 0, wide = (d.review || beside) && roomy(), whole = (d.review || beside) && el("div", {});
+  const type = typesField(d, (main, k) => { touch(); if (main) { editEntry(d, null, { typed: true }); document.querySelector(`.types [data-key="${k}"]`)?.focus(); } }, { unfolded: typed }), beside = d.pasted && !d.review && d.files.length > 0, wide = (d.review || beside) && roomy(), whole = (d.review || beside) && el("div", {});
   if (d.pasted) said = pastedNotice(d);
   const fields = el("div", {}, datalist("places", known), said, d.review && reviewNotice(d), d.review && !wide && el("details", { ontoggle: (e) => { if (e.target.open) pages.show(); } }, el("summary", {}, "Show the whole document"), whole), !d.quick && type, first && [files.node, folder], kind === "note" && !d.quick ? [title.node, text.node, date.node] : [title.node, date.node,
-    kind === "lab" && choice("This is the date of", [["sample", "The sample"], ["report", "The report"]], d.dateIs || "sample", (v) => { d.dateIs = v; touch(); }).node], d.quick && type, place?.node, person?.node, results?.node || ((d.quick || exists) && el("button", { type: "button", class: "second", onclick: () => { d.values = true; touch(); editEntry(d); document.querySelector(".result input, .eyes input")?.focus(); } }, "Type in values")), (kind !== "note" || d.quick) && text.node, !first && [files.node, folder], tags.node);
+    kind === "lab" && choice("This is the date of", [["sample", "The sample"], ["report", "The report"]], d.dateIs || "sample", (v) => { d.dateIs = v; touch(); }).node], d.quick && type, place?.node, person?.node, results?.node || ((d.quick || exists || TOPICS.includes(kind)) && el("button", { type: "button", class: "second", onclick: () => { d.values = true; touch(); editEntry(d); document.querySelector(".result input, .eyes input")?.focus(); } }, "Type in values")), (kind !== "note" || d.quick) && text.node, !first && [files.node, folder], tags.node);
   f = moveOnReturn(form("Save", async () => {
     tags.commit(); results?.recheck?.();
     if (files.sending.size) throw new Error("A file is still being sent. Wait until it's done.");
@@ -324,7 +325,7 @@ export function editEntry(d, message, { pick = "", changed = false } = {}) {
     }
     return save(d, fields, (r) => { saveChecked(r, draft); }, () => { returnTo({ drop: !!d.from }); if (!exists || !document.querySelector(".facts")) openEntry(d.id); });
   }, fields, warnings));
-  formPage(exists ? `Edit ${KINDS[kind].toLowerCase()}` : d.quick ? "New record" : `New ${KINDS[kind].toLowerCase()}`, [message && p(message), f, back("Cancel", () => leave((m) => editEntry(d, m)))], wide ? whole : null);
+  formPage(!exists && d.quick ? "New record" : `${exists ? "Edit" : "New"} ${KINDS[kind].toLowerCase()}${TOPICS.includes(kind) ? " record" : ""}`, [message && p(message), f, back("Cancel", () => leave((m) => editEntry(d, m)))], wide ? whole : null);
   if (pick) files.pick(pick);
   if (beside && wide) { const closing = showOriginals(d, whole); whileShown(whole, () => closing.then((close) => close?.())); }
   if (!d.review) return;

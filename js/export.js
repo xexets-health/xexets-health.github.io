@@ -1,5 +1,5 @@
 // A readable copy of everything: the originals, a table of results, the data, and a page to read. Nothing in it is encrypted.
-import { items, entries, resultsOf, lostResults, titleOf, dateText, localDay, KINDS, HEALTH, extras } from "./entries.js";
+import { items, entries, resultsOf, lostResults, titleOf, dateText, localDay, KINDS, kindsOf, HEALTH, extras } from "./entries.js";
 import { showDate } from "./values.js";
 import { testById } from "./catalogue.js";
 import { read, FLAGS, bloodType } from "./views.js";
@@ -41,7 +41,7 @@ export function readable(r, { names, failed, older, now }) {
 <h1>Health records</h1><p>Exported ${safe(showDate(localDay(now)))}. This copy isn't encrypted: anyone who has it can read it. If there are several ZIP files, unpack them all into one folder so that the links work.</p>
 ${failed.length || older ? `<div class="warn"><strong>This copy is not complete.</strong>${failed.length ? `<ul>${failed.map((f) => `<li>${safe(f.name)}: ${safe(f.why)}</li>`).join("")}</ul>` : ""}${older ? "<p>Records locked with an earlier password are not included.</p>" : ""}</div>` : ""}
 ${(summary || blood) ? `<h2>Health summary</h2>${blood ? `<h3>Blood type</h3><p>${safe(blood.text)}</p>` : ""}${summary}` : ""}
-<h2>Records</h2>${list.map((e) => `<article><h3>${safe(titleOf(e))}</h3><p>${safe([dateText(e), KINDS[e.kind], e.place, e.person, e.conflictOf && "second version"].filter(Boolean).join(", "))}${e.folder ? `<br>Folder on the Mac: ${safe(e.folder)}` : ""}${e.labels?.length ? `<br>Tags: ${safe(e.labels.join(", "))}` : ""}</p>${results(resultsOf(r, e.id))}${e.text ? `<p class="text">${safe(e.text)}</p>` : ""}${files(e.files)}</article>`).join("\n") || "<p>None.</p>"}
+<h2>Records</h2>${list.map((e) => `<article><h3>${safe(titleOf(e))}</h3><p>${safe([dateText(e), ...kindsOf(e).map((k) => KINDS[k]), e.place, e.person, e.conflictOf && "second version"].filter(Boolean).join(", "))}${e.folder ? `<br>Folder on the Mac: ${safe(e.folder)}` : ""}${e.labels?.length ? `<br>Tags: ${safe(e.labels.join(", "))}` : ""}</p>${results(resultsOf(r, e.id))}${e.text ? `<p class="text">${safe(e.text)}</p>` : ""}${files(e.files)}</article>`).join("\n") || "<p>None.</p>"}
 ${lost.length ? `<h2>Results without a report</h2>${results(lost)}` : ""}
 ${wait.length ? `<h2>Documents not checked yet</h2>${wait.map((w) => files(w.files)).join("")}` : ""}
 </body></html>`;

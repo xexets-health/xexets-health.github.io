@@ -1,6 +1,6 @@
 // Rows that several pages share.
 import { el, flag, icon, count } from "../ui.js";
-import { KINDS, dateText } from "../entries.js";
+import { KINDS, kindsOf, dateText } from "../entries.js";
 import { FLAGS } from "../views.js";
 import { spark } from "../chart.js";
 import { visit } from "./frame.js";
@@ -22,7 +22,7 @@ export const testRow = (row) => resultRow({ of: row.test.id, name: row.test.name
 /** One record in a list, from timeline(). */
 export const entryRow = ({ entry: e, results, flagged, scan, found }) => el("li", {}, el("button", { type: "button", "data-of": e.id, onclick: () => openEntry(e.id) },
   e.conflictOf && flag("Second version, changed on two devices"), el("span", { class: "title" }, e.title),
-  el("span", { class: "hint" }, [dateText(e), e.title.startsWith(KINDS[e.kind]) ? null : KINDS[e.kind], results ? count(results, "result") : null, flagged ? `${flagged} flagged` : null, e.files?.length ? count(e.files.length, "file") : null].filter(Boolean).join(", ")),
+  el("span", { class: "hint" }, [dateText(e), ...kindsOf(e).map((k) => KINDS[k]).filter((k) => !e.title.startsWith(k)), results ? count(results, "result") : null, flagged ? `${flagged} flagged` : null, e.files?.length ? count(e.files.length, "file") : null].filter(Boolean).join(", ")),
   found && el("span", { class: "found" }, found.from && `${found.from}: `, found.before, el("mark", {}, found.hit), found.after),
   e.labels.length > 0 && el("span", { class: "tags" }, e.labels.map((l) => el("span", { class: "tag" }, l))), scan && flag("Needs scanning")));
 export const card = (title, text, go) => el("button", { type: "button", class: "card", onclick: go }, el("span", {}, el("span", { class: "title" }, title), el("span", { class: "hint" }, text)), icon("next"));

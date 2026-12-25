@@ -1,5 +1,5 @@
 // What the screens show: records in, plain lists out. Nothing here changes a record.
-import { items, entries, entryById, resultsOf, titleOf, extras, KINDS, HEALTH, lostResults, textStates, needsScan } from "./entries.js";
+import { items, entries, entryById, resultsOf, titleOf, extras, KINDS, kindsOf, HEALTH, lostResults, textStates, needsScan } from "./entries.js";
 import { readValue, readRange, rangeFor, flagOf } from "./values.js";
 import { testById, convert, readUnit, showConverted, GROUPS } from "./catalogue.js";
 
@@ -67,7 +67,7 @@ export function overview(r, now = new Date()) {
   const current = (i) => !i.until || i.until >= today.slice(0, i.until.length), byName = (a, b) => a.name.localeCompare(b.name), all = entries(r).sort(byDate).reverse();
   const meds = items(r, "medication"), conditions = items(r, "condition"), lab = all.find((e) => e.kind === "lab");
   return {
-    health: { allergies: items(r, "allergy").sort(byName), medications: meds.filter(current).sort(byName), conditions: conditions.filter(current).sort(byName), vaccinations: all.filter((e) => e.kind === "vaccination"), past: [...meds, ...conditions].filter((i) => !current(i)).length },
+    health: { allergies: items(r, "allergy").sort(byName), medications: meds.filter(current).sort(byName), conditions: conditions.filter(current).sort(byName), vaccinations: all.filter((e) => kindsOf(e).includes("vaccination")), past: [...meds, ...conditions].filter((i) => !current(i)).length },
     latest: lab ? summary(r, lab) : null, flagged: sort(flagged), pinned: sort(pinned),
     groups: [...groups].filter(([, l]) => l.length).map(([name, l]) => ({ name, tests: l.sort((a, b) => a.test.name.localeCompare(b.test.name)) })),
   };
@@ -100,13 +100,13 @@ export function timeline(r, { text = "", kind = "", labels = [], year = "", plac
   for (const x of items(r, "result")) if (of.has(x.entry)) of.get(x.entry).push(x); else of.set(x.entry, [x]);
   const testNames = (id) => { if (!names.has(id)) names.set(id, plain(namesOf(testById(id, extra)).join(" "))); return names.get(id); };
   for (const e of entries(r).sort(byDate).reverse()) {
-    if ((kind && e.kind !== kind) || (year && e.date.slice(0, 4) !== year) || (place && plain(e.place) !== plain(place))) continue;
+    if ((kind && !kindsOf(e).includes(kind)) || (year && e.date.slice(0, 4) !== year) || (place && plain(e.place) !== plain(place))) continue;
     if (tags.length) { const has = e.labels.map(plain); if (!tags.every((t) => has.includes(t))) continue; }
     const list = of.get(e.id) || []; let found;
     if (want.length) {
-      const all = `${plain([titleOf(e), KINDS[e.kind], ...e.labels, e.place, e.person, e.text, e.folder, ...(e.files || []).flatMap((f) => [f.name, inside.has(f.id) && lowText(inside.get(f.id)).all]), ...list.map((x) => `${x.name} ${x.raw} ${x.note}`)].join(" "))} ${list.map((x) => testNames(x.test)).join(" ")}`;
+      const all = `${plain([titleOf(e), ...kindsOf(e).map((k) => KINDS[k]), ...e.labels, e.place, e.person, e.text, e.folder, ...(e.files || []).flatMap((f) => [f.name, inside.has(f.id) && lowText(inside.get(f.id)).all]), ...list.map((x) => `${x.name} ${x.raw} ${x.note}`)].join(" "))} ${list.map((x) => testNames(x.test)).join(" ")}`;
       if (!want.every((w) => all.includes(w))) continue;
-      const seen = plain([titleOf(e), KINDS[e.kind], ...e.labels].join(" "));
+      const seen = plain([titleOf(e), ...kindsOf(e).map((k) => KINDS[k]), ...e.labels].join(" "));
       if (!want.every((w) => seen.includes(w))) found = around([...(e.text ? [{ from: "", text: e.text, low: fold(e.text) }] : []), ...(e.folder ? [{ from: "Folder", text: e.folder, low: fold(e.folder) }] : []), ...(e.files || []).filter((f) => inside.has(f.id)).map((f) => ({ from: f.name, text: inside.get(f.id).text, low: lowText(inside.get(f.id)).low }))], want.filter((w) => !seen.includes(w)));
     }
     const y = e.date.slice(0, 4);
@@ -138,8 +138,8 @@ export function matching(r, text) {
 const EYE = /\b(eyes?|eyesight|ocul\w*|oftal\w*|oph?th?al\w*|ottic[aoih]\w*|optic\w*|optom\w*|orthopt\w*|ortott\w*|occhi\w*|visus|retin(a|e|ic\w*|op\w*)|cornea\w*|glaucom\w*|catara\w*|glasses|spectacles)\b/;
 /** Newest first: the latest eye test, and everything else whose title, tags, doctor, place or file names speak of eyes. */
 export function eyesight(r) {
-  const all = timeline(r).flatMap((y) => y.entries), measured = all.find((x) => x.entry.kind === "eye" && !x.entry.conflictOf) || null;
-  const about = (e) => e.kind === "eye" || EYE.test(plain([e.title, ...e.labels, e.person, e.place, ...(e.files || []).map((f) => f.name)].join(" ").replace(/_/g, " "))) || /\b(della|esame|controllo|test) vista\b/.test(plain([e.title, ...e.labels].join(" ")));
+  const all = timeline(r).flatMap((y) => y.entries), measured = all.find((x) => kindsOf(x.entry).includes("eye") && !x.entry.conflictOf) || null;
+  const about = (e) => kindsOf(e).includes("eye") || EYE.test(plain([e.title, ...e.labels, e.person, e.place, ...(e.files || []).map((f) => f.name)].join(" ").replace(/_/g, " "))) || /\b(della|esame|controllo|test) vista\b/.test(plain([e.title, ...e.labels].join(" ")));
   return { measured, others: all.filter((x) => x !== measured && about(x.entry)) };
 }
 /** As the user set it. Otherwise word for word from the newest report, never worked out. -> { text, set, report, from } or null */

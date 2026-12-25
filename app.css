@@ -247,3 +247,5 @@ li + li { margin-top: 0; }
 .chip.menu::after { content: " ▾"; } .chip.menu[aria-expanded=true]::after { content: " ▴"; }
 .menu-box { margin: 0 0 .75rem; padding: .9rem .9rem .3rem; border-radius: .9rem; background: var(--field); }
 .places { margin-bottom: 1rem; }
+.types .label { display: block; margin-bottom: .3rem; font-weight: 600; }
+.types > .pick { display: flex; justify-content: space-between; align-items: center; gap: .6rem; width: 100%; min-height: 3.125rem; padding: .6rem .9rem; border: 1px solid var(--soft); border-radius: .7rem; background: var(--field); text-align: left; } .types > .pick::after { content: "▾"; } .types > .pick[aria-expanded=true]::after { content: "▴"; } .types .menu-box { margin: .5rem 0 0; } .types .menu-box .hint { margin: 0 0 .6rem; }

@@ -1,6 +1,6 @@
 // Tidy up: what in the records could be better, and saving what was found in a document. Nothing here is urgent, and nothing typed is ever replaced.
 import { putItem } from "./records.js";
-import { KINDS, entries, entryById, resultsOf, items, extras, titleOf, textStates, docText, setSetting, saveEntry, editable, checkResult, rowProblem } from "./entries.js";
+import { KINDS, TOPICS, entries, entryById, resultsOf, items, extras, titleOf, textStates, docText, setSetting, saveEntry, editable, checkResult, rowProblem } from "./entries.js";
 import { matchTest, testById, plainName, likelyUnit } from "./catalogue.js";
 import { kindOfText } from "./suggest.js";
 
@@ -26,7 +26,7 @@ function reasons(r, e, states, extra) {
   if (e.conflictOf || !files.length) return out;
   const read = files.filter((f) => READ.includes(states.get(f.id)) && textItem(r, f).text), seen = read.map((f) => ({ f, ...look(r, textItem(r, f), extra) })), results = resultsOf(r, e.id), kind = seen.find((x) => x.kind !== "note")?.kind || "note";
   // Values typed by hand, or saved from this document before, are enough.
-  if (["lab", "measure", "note"].includes(e.kind) && !results.some((x) => !x.at)) add("values", ...seen.filter((x) => x.values > (e.kind === "lab" ? 0 : 1) && !results.some((y) => y.at.file === x.f.id)).map((x) => x.f.id));
+  if (["lab", "measure", "note", ...TOPICS].includes(e.kind) && !results.some((x) => !x.at)) add("values", ...seen.filter((x) => x.values > (e.kind === "lab" ? 0 : 1) && !results.some((y) => y.at.file === x.f.id)).map((x) => x.f.id));
   if (read.length) {
     if (e.title === KINDS[e.kind] || !e.title) add("title", e.id);
     if (e.kind === "note" && kind !== "note") add("type", e.id);
@@ -76,7 +76,7 @@ const same = (a, b) => JSON.stringify(a ?? "") === JSON.stringify(b ?? "");
 export function saveTidy(r, base, fields, rows, names = []) {
   if (!entryById(r, base.id)) throw new Error("This record was deleted on another device.");
   const now = editable(r, base.id), { seen } = now, extra = extras(r), idOf = (x) => sameResult({ ...x, test: x.test || matchTest(x.name, x.unit, extra).test?.id });
-  for (const group of [["title"], ["kind"], ["date", "dateIs"], ["place"]]) if (group.every((k) => same(now[k], base[k]))) for (const k of group) now[k] = fields[k];
+  for (const group of [["title"], ["kind", "also"], ["date", "dateIs"], ["place"]]) if (group.every((k) => same(now[k], base[k]))) for (const k of group) now[k] = fields[k];
   const there = new Set(now.results.map(idOf)), free = (id) => { while (r.items[id]) id += "x"; return id; };
   for (const x of rows) if (!there.has(idOf(x))) now.results.push({ ...x, id: free(x.id) });
   saveEntry(r, now, seen);

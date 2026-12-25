@@ -3,9 +3,15 @@ import { putItem, deleteItem } from "./records.js";
 import { readValue, readRange, flagOf, readDate, showDate } from "./values.js";
 import { plainName, matchTest, testById, readUnit, convert, EYE_LINES } from "./catalogue.js";
 
-export const KINDS = { lab: "Blood test", measure: "Measurement", eye: "Eye test", scan: "Scan report", visit: "Visit", letter: "Letter", note: "Note", vaccination: "Vaccination" };
+/** In this order: of several types the first one leads, and decides what the form looks like. */
+export const KINDS = { lab: "Blood test", measure: "Measurement", eye: "Eye test", scan: "Scan report", visit: "Visit", letter: "Letter", vaccination: "Vaccination", dental: "Dental", nutrition: "Nutrition/Diet", intolerance: "Allergy/Intolerances", note: "Note" };
+/** The types that say what a record is about. They have no form of their own. */
+export const TOPICS = ["dental", "nutrition", "intolerance"];
+/** -> { kind, also }. Note stands for none of the others. also is left out for a single type, as in records from before. */
+export function sortKinds(list) { const [kind = "note", ...also] = Object.keys(KINDS).filter((k) => k !== "note" && list.includes(k)); return { kind, also: also.length ? also : undefined }; }
+export const kindsOf = (e) => { const { kind, also = [] } = sortKinds([e.kind, ...(e.also || [])]); return [kind, ...also]; };
 export const HEALTH = { allergy: "Allergy", medication: "Medication", condition: "Condition" };
-const FIELDS = ["kind", "date", "dateIs", "title", "labels", "place", "person", "text", "files", "folder"], RESULT = ["entry", "order", "test", "name", "raw", "decimal", "unit", "range", "note", "origin", "at"];
+const FIELDS = ["kind", "also", "date", "dateIs", "title", "labels", "place", "person", "text", "files", "folder"], RESULT = ["entry", "order", "test", "name", "raw", "decimal", "unit", "range", "note", "origin", "at"];
 const HEALTH_FIELDS = { allergy: ["name", "reaction", "text"], medication: ["name", "dose", "how", "since", "until", "text"], condition: ["name", "since", "until", "text"] };
 const TEXT_MAX = 200000, LABEL_MAX = 40, TITLE_MAX = 60, FAR = 5;
 
@@ -96,6 +102,11 @@ export function addLabel(r, ids, label) {
   const known = labels(r).map((x) => x.label), [name] = cleanLabels([label], known), wanted = new Set(ids); if (!name) throw new Error("Give the tag a name.");
   for (const e of entries(r)) if (wanted.has(e.id) && !e.labels.some((l) => labelKey(l) === labelKey(name))) putItem(r, { ...r.items[e.id], labels: cleanLabels([...e.labels, name], known) });
 }
+/** One more type for several records. */
+export function addKind(r, ids, kind) {
+  if (!KINDS[kind]) throw new Error("Choose what kind of record this is.");
+  for (const id of ids) { const e = entryById(r, id); if (e && !kindsOf(e).includes(kind)) { const { also, ...was } = r.items[id], next = sortKinds([...kindsOf(e), kind]); putItem(r, { ...(was.type === "note" ? e : was), kind: next.kind, ...(next.also && { also: next.also }) }); } }
+}
 export const removeLabel = (r, label) => relabel(r, label, []);
 
 // ------------------------------------------------------------------ saving
@@ -150,7 +161,7 @@ export function saveEntry(r, draft, seen = {}, { now = new Date() } = {}) {
   if (!KINDS[draft.kind]) throw new Error("Choose what kind of record this is.");
   const was = r.items[draft.id], undated = !tidy(draft.date), date = undated ? localDay(was && !was.deleted ? was.created : now) : readDate(draft.date, now), extra = extras(r), rows = ("results" in draft ? draft.results : []).filter((x) => !blank(x)).map((x) => readRow(x, extra));
   if (new Set(rows.map((x) => x.id)).size < rows.length) throw new Error("The app took two results for the same row. Remove the last one you added and type it again.");
-  const entry = { type: "entry", id: draft.id, kind: draft.kind, date, dateIs: undated ? "added" : draft.dateIs === "added" ? "" : draft.dateIs || "", labels: cleanLabels(draft.labels || [], labels(r).map((l) => l.label)), place: tidy(draft.place), person: tidy(draft.person), text: String(draft.text ?? "").trim(), files: draft.files || [] };
+  const entry = { type: "entry", id: draft.id, ...sortKinds([draft.kind, ...(draft.also || [])]), date, dateIs: undated ? "added" : draft.dateIs === "added" ? "" : draft.dateIs || "", labels: cleanLabels(draft.labels || [], labels(r).map((l) => l.label)), place: tidy(draft.place), person: tidy(draft.person), text: String(draft.text ?? "").trim(), files: draft.files || [] };
   const folder = cleanFolder(draft.folder); if (folder) entry.folder = folder;
   entry.title = tidy(draft.title).replace(/\n/g, " ") || titleOf(entry);
   const kept = new Set(rows.map((x) => x.id)), gone = resultsOf(r, draft.id).filter((x) => x.id in seen && !kept.has(x.id) && x.changed === seen[x.id]);

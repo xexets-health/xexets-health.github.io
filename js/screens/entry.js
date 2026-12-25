@@ -1,7 +1,7 @@
 // One record: exactly what was typed, its results and its files.
 import { el, p, action, flag, sure, say, whileShown, guard, count } from "../ui.js";
 import { showDate } from "../values.js";
-import { KINDS, textStates, needsScan, dateText, localDay, entryById, resultsOf, titleOf, extras, editable, deleteEntry, isPath, useVersion, dropVersion, versionsOf } from "../entries.js";
+import { TOPICS, textStates, needsScan, dateText, localDay, entryById, resultsOf, titleOf, extras, editable, deleteEntry, isPath, useVersion, dropVersion, versionsOf } from "../entries.js";
 import { read, lostResults } from "../views.js";
 import { testById } from "../catalogue.js";
 import { view, NEAR } from "../viewer.js";
@@ -10,6 +10,7 @@ import { resultRow, openEntry, openTest } from "./rows.js";
 import { editEntry } from "./edit.js";
 import { eyesTable, fitsEyes } from "./eyes.js";
 import { mac } from "../mac.js";
+import { kindNames } from "./types.js";
 import { showLabel } from "./timeline.js";
 import { scanBox, scansItself } from "./texts.js";
 import { tidyOne } from "./tidy.js";
@@ -56,7 +57,7 @@ export function entryPage(id) {
     e.conflictOf && el("div", { class: "notice" }, p("Second version. This record was changed on two devices at once, and both were kept."), entryById(r, e.conflictOf) && el("button", { type: "button", class: "second", onclick: () => openEntry(e.conflictOf) }, "See the other version"),
       action("Use this version", async () => { const first = entryById(records(), e.conflictOf) ? e.conflictOf : e.id; await app.keeper.save((x) => useVersion(x, e.id)); return () => { returnTo({ drop: true }); openEntry(first); }; }, "second"), action("Delete this version", async () => { await app.keeper.save((x) => dropVersion(x, e.id)); return () => returnTo({ drop: true }); }, "second")),
     second.length > 0 && el("div", { class: "notice" }, p("There's a second version of this record, changed on another device."), second.map((s) => el("button", { type: "button", class: "second", onclick: () => openEntry(s.id) }, "Look at it"))),
-    el("dl", { class: "facts" }, row("Date", `${dateText(e)}${e.kind === "lab" && e.dateIs === "report" ? " (date of the report)" : ""}`), e.dateIs !== "added" && row("Added", showDate(localDay(e.created))), row("Type", KINDS[e.kind] || KINDS.note), row(e.kind === "lab" ? "Lab" : "Place", e.place), row(e.kind === "vaccination" ? "Given by" : "Doctor", e.person),
+    el("dl", { class: "facts" }, row("Date", `${dateText(e)}${e.kind === "lab" && e.dateIs === "report" ? " (date of the report)" : ""}`), e.dateIs !== "added" && row("Added", showDate(localDay(e.created))), row("Type", kindNames(e)), row(e.kind === "lab" ? "Lab" : "Place", e.place), row(e.kind === "vaccination" ? "Given by" : "Doctor", e.person),
       e.labels.length > 0 && row("Tags", el("span", { class: "tags" }, e.labels.map((l) => el("button", { type: "button", class: "tag", onclick: () => showLabel(l) }, l)))),
       e.folder && el("div", { class: "long" }, el("dt", {}, "Folder on the Mac"), el("dd", {}, el("span", { class: "path" }, e.folder), mac && isPath(e.folder) && el("button", { type: "button", class: "plain", onclick: () => mac.openFolder(e.folder).catch((x) => say(x.message)) }, "Open in Finder")))),
     e.text && el("p", { class: "text" }, e.text),
@@ -64,7 +65,7 @@ export function entryPage(id) {
     el("div", { class: "ends pair" }, el("button", { type: "button", class: "main", onclick: () => editEntry(editable(records(), id)) }, "Edit"),
       sure("Delete", `This deletes the record${list.length ? ` and its ${count(list.length, "result")}` : ""} on all your devices.`, async () => { await app.keeper.save((x) => { deleteEntry(x, id, seen); }); return () => returnTo({ drop: true }); })),
     e.files?.length > 0 && [scanBox(scans.map((file) => ({ file, entry: id }))),
-      scansItself() && readFiles(r, e).length > 0 && ["lab", "measure", "note"].includes(e.kind) && el("button", { type: "button", class: "second", onclick: () => tidyOne(id) }, list.length ? "Compare values with the document" : "Fill in values"),
+      scansItself() && readFiles(r, e).length > 0 && ["lab", "measure", "note", ...TOPICS].includes(e.kind) && el("button", { type: "button", class: "second", onclick: () => tidyOne(id) }, list.length ? "Compare values with the document" : "Fill in values"),
       e.files.map((f) => el("section", { class: "doc" }, el("div", { class: "doc-name" }, el("div", {}, el("h2", {}, f.name), el("span", { class: "hint" }, `${size(f.size)}${said(f)}`)), mac && el("button", { type: "button", class: "plain", "aria-label": `Quick Look ${f.name}`, onclick: () => quickLook(f) }, "Quick Look")), inline(f)))]] };
 }
 

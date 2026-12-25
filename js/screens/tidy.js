@@ -1,6 +1,7 @@
 // Tidy up, in the Mac app: a list of what could be better, and one page per record with its document beside the values found in it.
+import { typesField } from "./types.js";
 import { el, p, action, choice, field, whileShown, guard, say, count } from "../ui.js";
-import { KINDS, entryById, extras, titleOf, dateText, localDay, editable, items } from "../entries.js";
+import { entryById, extras, titleOf, dateText, localDay, editable, items } from "../entries.js";
 import { toTidy, dismissTidy, readFiles, rowState, saveTidy, samePerson } from "../tidy.js";
 import { TESTS, matchTest, longName } from "../catalogue.js";
 import { readDate, readValue } from "../values.js";
@@ -53,7 +54,7 @@ async function find(id, alive) {
   for (const f of readFiles(r, e)) list.push({ file: f.id, reading: await readingOf(f, alive) });
   if (!alive()) return null;
   const s = list.length ? applyReading(d, combine(list)) : null, kind = d.kind === "note" && s && s.kind !== "note" ? s.kind : d.kind;
-  return { base, fields: { title: d.title, kind, date: d.date, dateIs: d.dateIs || (kind === "lab" && d.date ? "sample" : ""), place: d.place }, rows: d.results.filter((x) => x.at && !(x.id in d.seen)), left: d.review?.left || [], names: d.review?.names || [], turns: d.review?.turns || {}, picture: !!d.review?.picture && list.some((x) => x.reading.sure), scanned: list.some((x) => !x.reading.sure), typed: base.results.length };
+  return { base, fields: { title: d.title, kind, also: d.also, date: d.date, dateIs: d.dateIs || (kind === "lab" && d.date ? "sample" : ""), place: d.place }, rows: d.results.filter((x) => x.at && !(x.id in d.seen)), left: d.review?.left || [], names: d.review?.names || [], turns: d.review?.turns || {}, picture: !!d.review?.picture && list.some((x) => x.reading.sure), scanned: list.some((x) => !x.reading.sure), typed: base.results.length };
 }
 
 // ------------------------------------------------------------------ the document, with the chosen row marked
@@ -168,7 +169,7 @@ function build(id) {
     side.replaceChildren(...[main,
       strange?.length > 0 && el("p", { class: "warn" }, `Name on the document: ${strange.join(", ")}. This isn't the name on earlier reports. Is it someone else's?`),
       failed && el("p", { class: "warn" }, "A document here couldn't be scanned, so its words can't be searched. You can type what matters into the record."),
-      el("div", { class: "tidy-fields" }, box("title", "Title", { placeholder: titleOf({ ...entryById(records(), id), ...f, title: "" }) }), choice("Type", Object.entries(KINDS), f.kind, (v) => { f.kind = v; }).node, box("date", "Date"), box("place", f.kind === "lab" ? "Lab" : "Place")),
+      el("div", { class: "tidy-fields" }, box("title", "Title", { placeholder: titleOf({ ...entryById(records(), id), ...f, title: "" }) }), typesField(f, () => {}), box("date", "Date"), box("place", f.kind === "lab" ? "Lab" : "Place")),
       w.typed > 0 && p(`${count(w.typed, "result")} already in this record. They stay as they are.`),
       w.rows.length > 0 ? said : readFiles(records(), e).length > 0 && p("No new values were found in the document."), rows.node,
       w.scanned && el("p", { class: "hint" }, "This document is a picture, so some values may be missing or wrong. If you have the PDF from the lab, attach that instead: its text is read exactly."),

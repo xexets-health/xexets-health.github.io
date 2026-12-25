@@ -1,6 +1,6 @@
 // Everything by date, with filters, and the search over all of it.
 import { el, p, field, choice } from "../ui.js";
-import { KINDS, HEALTH, entries, labels } from "../entries.js";
+import { KINDS, kindsOf, HEALTH, entries, labels } from "../entries.js";
 import { timeline, search, years, places } from "../views.js";
 import { sections, records, visit, goTo, markOpen } from "./frame.js";
 import { entryRow, openTest } from "./rows.js";
@@ -18,7 +18,7 @@ function pane() {
   const chip = (label, on, go) => el("button", { type: "button", class: "chip", "data-key": label, "aria-pressed": String(on), onclick: go }, label);
   const active = () => !!(filter.text || filter.kind || filter.labels.length || filter.year || filter.place);
   function draw() {
-    const all = entries(r), used = Object.keys(KINDS).filter((k) => all.some((e) => e.kind === k)), tags = labels(r).map((l) => l.label);
+    const all = entries(r), used = Object.keys(KINDS).filter((k) => all.some((e) => kindsOf(e).includes(k))), tags = labels(r).map((l) => l.label);
     const on = [...(filter.kind ? [[KINDS[filter.kind], { kind: "" }]] : []), ...filter.labels.map((l) => [l, { labels: filter.labels.filter((x) => x !== l) }]), ...["year", "place"].filter((k) => filter[k]).map((k) => [filter[k], { [k]: "" }])];
     chips.replaceChildren(...[
       el("div", { class: "chips" }, el("button", { type: "button", class: "chip menu", "data-key": "menu", "aria-expanded": String(open), onclick: () => { open = !open; set({}, "menu"); } }, "Filters"),
